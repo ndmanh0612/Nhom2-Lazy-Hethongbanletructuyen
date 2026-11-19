@@ -48,6 +48,24 @@ public class CartService : ICartService
 
         var cart = await GetOrCreateActiveCartAsync(userId, cancellationToken);
 
+        // Sản phẩm đang flash sale: giới hạn số lượng mỗi người và số suất còn lại.
+        if (pricing.FlashSaleItemId is not null)
+        {
+            var inCart = cart.Items.FirstOrDefault(i => i.ProductVariantId == pricing.ProductVariantId)?.Quantity ?? 0;
+            var wanted = inCart + request.Quantity;
+            if (pricing.FlashPerUserLimit is int limit && wanted > limit)
+            {
+                throw new ValidationException(
+                    "quantity",
+                    $"Sản phẩm flash sale chỉ được mua tối đa {limit} sản phẩm mỗi khung giờ.");
+            }
+
+            if (pricing.FlashRemaining is int remaining && wanted > remaining)
+            {
+                throw new ValidationException("quantity", $"Flash sale chỉ còn {remaining} suất.");
+            }
+        }
+
         cart.AddItem(
             pricing.ProductVariantId,
             pricing.ProductName,

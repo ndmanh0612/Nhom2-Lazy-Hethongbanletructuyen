@@ -118,14 +118,19 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CartId");
 
-                    b.HasIndex("CustomerId");
-
                     b.HasIndex("OrderNumber")
                         .IsUnique();
 
+                    b.HasIndex("CustomerId", "CreatedAt");
+
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("orders", "ordering");
+                    b.ToTable("orders", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_orders_amounts", "\"Subtotal\" >= 0 AND \"ShippingFee\" >= 0 AND \"TotalAmount\" >= 0");
+
+                            t.HasCheckConstraint("ck_orders_status", "\"Status\" IN ('PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'DELIVERY_FAILED', 'CANCELLED')");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.OrderItem", b =>
@@ -172,7 +177,12 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrderId");
 
-                    b.ToTable("order_items", "ordering");
+                    b.ToTable("order_items", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_items_quantity", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("ck_order_items_unit_price", "\"UnitPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.OrderStatusHistory", b =>

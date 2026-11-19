@@ -47,7 +47,7 @@ public class IdentityApiTests : IAsyncLifetime
 
         var response = await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password = "Pass@123" },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "Pass@123" },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -68,7 +68,7 @@ public class IdentityApiTests : IAsyncLifetime
     public async Task Register_with_duplicate_email_returns_conflict()
     {
         var email = NewEmail();
-        var payloadBody = new { email, fullName = "Nguyễn Test", phone = "0912345678", password = "Pass@123" };
+        var payloadBody = new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "Pass@123" };
 
         var first = await _client.PostAsJsonAsync("/api/v1/auth/register", payloadBody, Json);
         first.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -81,11 +81,29 @@ public class IdentityApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Register_with_duplicate_phone_returns_conflict()
+    {
+        var phone = TestPhone.Next();
+
+        var first = await _client.PostAsJsonAsync("/api/v1/auth/register",
+            new { email = NewEmail(), fullName = "Nguyễn Test", phone, password = "Pass@123" }, Json);
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Cùng số nhưng viết dạng +84 vẫn bị coi là trùng sau khi chuẩn hoá.
+        var second = await _client.PostAsJsonAsync("/api/v1/auth/register",
+            new { email = NewEmail(), fullName = "Trần Test", phone = "+84" + phone[1..], password = "Pass@123" }, Json);
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var payload = await second.Content.ReadFromJsonAsync<JsonElement>(Json);
+        payload.GetProperty("code").GetString().Should().Be("PHONE_ALREADY_EXISTS");
+    }
+
+    [Fact]
     public async Task Register_with_invalid_email_returns_validation_error()
     {
         var response = await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email = "khong-phai-email", fullName = "Nguyễn Test", phone = "0912345678", password = "Pass@123" },
+            new { email = "khong-phai-email", fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "Pass@123" },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -99,7 +117,7 @@ public class IdentityApiTests : IAsyncLifetime
     {
         var response = await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email = NewEmail(), fullName = "Nguyễn Test", phone = "0912345678", password = "123" },
+            new { email = NewEmail(), fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "123" },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -116,7 +134,7 @@ public class IdentityApiTests : IAsyncLifetime
 
         await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         var response = await _client.PostAsJsonAsync(
@@ -141,7 +159,7 @@ public class IdentityApiTests : IAsyncLifetime
 
         await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         var response = await _client.PostAsJsonAsync(
@@ -321,7 +339,7 @@ public class IdentityApiTests : IAsyncLifetime
     {
         var response = await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email = email ?? NewEmail(), fullName = "Nguyễn Test", phone = "0912345678", password = "Pass@123" },
+            new { email = email ?? NewEmail(), fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "Pass@123" },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);

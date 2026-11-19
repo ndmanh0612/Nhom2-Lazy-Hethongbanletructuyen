@@ -87,6 +87,182 @@ namespace PhoneStore.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("categories", "catalog");
                 });
 
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleCounter", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("FlashSaleItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("SaleDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Sold")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlashSaleItemId", "SaleDate")
+                        .IsUnique();
+
+                    b.ToTable("flash_sale_counters", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_flash_sale_counters_sold", "\"Sold\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("FlashPrice")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("PerUserLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<long>("ProductVariantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Quota")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SlotHour")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductVariantId", "SlotHour")
+                        .IsUnique();
+
+                    b.HasIndex("SlotHour", "IsActive");
+
+                    b.ToTable("flash_sale_items", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_flash_sale_items_limit", "\"PerUserLimit\" > 0");
+
+                            t.HasCheckConstraint("ck_flash_sale_items_price", "\"FlashPrice\" >= 0");
+
+                            t.HasCheckConstraint("ck_flash_sale_items_quota", "\"Quota\" > 0");
+
+                            t.HasCheckConstraint("ck_flash_sale_items_slot", "\"SlotHour\" IN (0, 9, 12, 15, 18, 21)");
+                        });
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSalePurchase", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("FlashSaleItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("SaleDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("FlashSaleItemId", "SaleDate", "UserId");
+
+                    b.ToTable("flash_sale_purchases", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_flash_sale_purchases_quantity", "\"Quantity\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleReminder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("FlashSaleItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlashSaleItemId");
+
+                    b.HasIndex("UserId", "FlashSaleItemId")
+                        .IsUnique();
+
+                    b.ToTable("flash_sale_reminders", "catalog");
+                });
+
             modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.Product", b =>
                 {
                     b.Property<long>("Id")
@@ -139,6 +315,8 @@ namespace PhoneStore.Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.HasIndex("BrandId");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("IsActive", "CreatedAt");
 
                     b.ToTable("products", "catalog");
                 });
@@ -239,13 +417,22 @@ namespace PhoneStore.Modules.Catalog.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Price");
+
                     b.HasIndex("Sku")
                         .IsUnique();
 
                     b.HasIndex("ProductId", "Color", "Capacity")
                         .IsUnique();
 
-                    b.ToTable("product_variants", "catalog");
+                    b.ToTable("product_variants", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_variants_original_price", "\"OriginalPrice\" IS NULL OR \"OriginalPrice\" >= 0");
+
+                            t.HasCheckConstraint("ck_product_variants_price", "\"Price\" >= 0");
+
+                            t.HasCheckConstraint("ck_product_variants_stock", "\"StockQuantity\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.Review", b =>
@@ -286,6 +473,8 @@ namespace PhoneStore.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId");
 
                     b.HasIndex("ProductId", "UserId")
                         .IsUnique();
@@ -328,6 +517,42 @@ namespace PhoneStore.Modules.Catalog.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("wishlist_items", "catalog");
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleCounter", b =>
+                {
+                    b.HasOne("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("FlashSaleItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleItem", b =>
+                {
+                    b.HasOne("PhoneStore.Modules.Catalog.Domain.Entities.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSalePurchase", b =>
+                {
+                    b.HasOne("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("FlashSaleItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleReminder", b =>
+                {
+                    b.HasOne("PhoneStore.Modules.Catalog.Domain.Entities.FlashSaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("FlashSaleItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Catalog.Domain.Entities.ProductImage", b =>

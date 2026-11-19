@@ -10,7 +10,10 @@ public record ProductVariantPricing(
     string Sku,
     long Price,
     int StockQuantity,
-    bool IsActive);
+    bool IsActive,
+    long? FlashSaleItemId = null,
+    int? FlashPerUserLimit = null,
+    int? FlashRemaining = null);
 
 /// <summary>
 /// Query contract để các module khác (Cart, Order) lấy giá hiện tại của sản phẩm mà không

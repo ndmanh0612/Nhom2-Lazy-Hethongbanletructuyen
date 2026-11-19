@@ -55,7 +55,10 @@ namespace PhoneStore.Modules.Cart.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "Status");
 
-                    b.ToTable("carts", "cart");
+                    b.ToTable("carts", "cart", t =>
+                        {
+                            t.HasCheckConstraint("ck_carts_status", "\"Status\" IN ('ACTIVE', 'CONVERTED', 'ABANDONED')");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Cart.Domain.Entities.CartItem", b =>
@@ -105,7 +108,12 @@ namespace PhoneStore.Modules.Cart.Infrastructure.Persistence.Migrations
                     b.HasIndex("CartId", "ProductVariantId")
                         .IsUnique();
 
-                    b.ToTable("cart_items", "cart");
+                    b.ToTable("cart_items", "cart", t =>
+                        {
+                            t.HasCheckConstraint("ck_cart_items_quantity", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("ck_cart_items_unit_price", "\"UnitPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Cart.Domain.Entities.CartItem", b =>

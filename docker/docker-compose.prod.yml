@@ -57,6 +57,7 @@ services:
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
       Database__AutoSeedSample: "true"
+      Database__AutoSeedFlashSale: "true"
       # Swagger tắt mặc định trên production (lộ toàn bộ API). Bật tạm: SWAGGER_ENABLED=true trong env.prod.
       Swagger__Enabled: ${SWAGGER_ENABLED:-false}
       # Khoá tài khoản mẫu còn mật khẩu công khai; lấy lại admin bằng BOOTSTRAP_ADMIN_PASSWORD (>= 12 ký tự).

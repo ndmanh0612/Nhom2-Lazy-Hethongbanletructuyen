@@ -165,7 +165,16 @@ namespace PhoneStore.Modules.Identity.Infrastructure.Persistence.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.ToTable("users", "identity");
+                    b.HasIndex("Phone")
+                        .IsUnique()
+                        .HasFilter("\"Phone\" IS NOT NULL");
+
+                    b.ToTable("users", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_users_email_lower", "\"Email\" = lower(\"Email\")");
+
+                            t.HasCheckConstraint("ck_users_role", "\"Role\" IN ('CUSTOMER', 'STAFF', 'ADMIN')");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Identity.Domain.Entities.Address", b =>

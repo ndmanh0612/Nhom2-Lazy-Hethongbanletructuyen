@@ -30,6 +30,12 @@ public class IdentityDbContext : DbContext
             entity.Property(e => e.PasswordHash).HasMaxLength(255).IsRequired();
             entity.Property(e => e.FullName).HasMaxLength(100).IsRequired();
             entity.Property(e => e.Phone).HasMaxLength(20);
+            entity.HasIndex(e => e.Phone).IsUnique().HasFilter("\"Phone\" IS NOT NULL");
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_users_email_lower", "\"Email\" = lower(\"Email\")");
+                t.HasCheckConstraint("ck_users_role", "\"Role\" IN ('CUSTOMER', 'STAFF', 'ADMIN')");
+            });
             entity.Property(e => e.Role).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(e => e.IsActive).HasDefaultValue(true);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").IsRequired();

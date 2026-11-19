@@ -40,6 +40,7 @@ public class OrderService : IOrderService
     private readonly ICartContract _cartContract;
     private readonly IProductPricingContract _pricingContract;
     private readonly IInventoryContract _inventoryContract;
+    private readonly IFlashSaleContract _flashSaleContract;
     private readonly IDomainEventDispatcher _domainEventDispatcher;
 
     public OrderService(
@@ -47,12 +48,14 @@ public class OrderService : IOrderService
         ICartContract cartContract,
         IProductPricingContract pricingContract,
         IInventoryContract inventoryContract,
+        IFlashSaleContract flashSaleContract,
         IDomainEventDispatcher domainEventDispatcher)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
         _pricingContract = pricingContract;
         _inventoryContract = inventoryContract;
+        _flashSaleContract = flashSaleContract;
         _domainEventDispatcher = domainEventDispatcher;
     }
 
@@ -88,6 +91,7 @@ public class OrderService : IOrderService
 
         // Giá lấy lại từ Catalog lúc checkout để không dùng giá cũ trong giỏ.
         var itemDrafts = new List<OrderItemDraft>(cart.Items.Count);
+        var flashItems = new List<FlashSaleReserveItem>();
         foreach (var item in cart.Items)
         {
             var pricing = await _pricingContract.GetVariantPricingAsync(item.ProductVariantId, cancellationToken);
@@ -96,6 +100,19 @@ public class OrderService : IOrderService
                 throw new ValidationException(
                     "cart",
                     $"Sản phẩm \"{item.ProductName}\" không còn được bán. Vui lòng cập nhật giỏ hàng.");
+            }
+
+            // Đang flash sale thì pricing.Price là giá flash sale; phải giữ suất trong cùng giao dịch.
+            if (pricing.FlashSaleItemId is long flashItemId)
+            {
+                if (pricing.FlashPerUserLimit is int perUser && item.Quantity > perUser)
+                {
+                    throw new ValidationException(
+                        "cart",
+                        $"\"{item.ProductName}\" đang flash sale, chỉ mua tối đa {perUser} sản phẩm mỗi khung giờ. Vui lòng giảm số lượng.");
+                }
+
+                flashItems.Add(new FlashSaleReserveItem(flashItemId, item.Quantity));
             }
 
             itemDrafts.Add(new OrderItemDraft(
@@ -144,6 +161,17 @@ public class OrderService : IOrderService
             throw new ConflictException(
                 "Tồn kho không đủ để thực hiện đơn hàng. Vui lòng kiểm tra lại số lượng.",
                 "INSUFFICIENT_STOCK");
+        }
+
+        if (flashItems.Count > 0)
+        {
+            var flashResult = await _flashSaleContract.TryReserveAsync(customerId, order.Id, flashItems, cancellationToken);
+            if (!flashResult.Success)
+            {
+                throw new ConflictException(
+                    flashResult.Message ?? "Không thể giữ suất flash sale.",
+                    "FLASH_SALE_UNAVAILABLE");
+            }
         }
 
         await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);

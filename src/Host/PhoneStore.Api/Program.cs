@@ -123,6 +123,12 @@ if (autoSeedSample)
     await SampleDataSeeder.SeedAsync(app.Services);
 }
 
+// Lịch flash sale mẫu cho demo — mặc định tắt để không đổi giá sản phẩm khi chạy test.
+if (app.Configuration.GetValue("Database:AutoSeedFlashSale", false))
+{
+    await FlashSaleSeeder.SeedAsync(app.Services);
+}
+
 // Bảo mật: trên Production, khoá tài khoản mẫu còn dùng mật khẩu công khai (xem DefaultCredentialGuard).
 if (app.Environment.IsProduction())
 {

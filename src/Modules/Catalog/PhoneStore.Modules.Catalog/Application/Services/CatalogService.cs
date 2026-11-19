@@ -489,7 +489,44 @@ public class CatalogService : ICatalogService
             .AsNoTracking()
             .FirstOrDefaultAsync(b => b.Id == product.BrandId, cancellationToken);
 
-        return Result.Success(ToDetailDto(product, category?.Name, brand?.Name));
+        var detail = ToDetailDto(product, category?.Name, brand?.Name);
+        return Result.Success(await WithFlashSaleAsync(detail, cancellationToken));
+    }
+
+    /// <summary>Gắn giá flash sale (nếu đang diễn ra và còn suất) lên từng phiên bản của sản phẩm.</summary>
+    private async Task<ProductDetailDto> WithFlashSaleAsync(ProductDetailDto detail, CancellationToken cancellationToken)
+    {
+        var occurrence = FlashSaleSchedule.Current(DateTimeOffset.UtcNow);
+        var variantIds = detail.Variants.Select(v => v.Id).ToList();
+
+        var flashRows = await (
+            from item in _dbContext.FlashSaleItems.AsNoTracking()
+            join counter in _dbContext.FlashSaleCounters.AsNoTracking().Where(c => c.SaleDate == occurrence.SaleDate)
+                on item.Id equals counter.FlashSaleItemId into counters
+            from counter in counters.DefaultIfEmpty()
+            where variantIds.Contains(item.ProductVariantId) && item.IsActive && item.SlotHour == occurrence.SlotHour
+            select new { item.ProductVariantId, item.FlashPrice, item.Quota, item.PerUserLimit, Sold = counter == null ? 0 : counter.Sold })
+            .ToListAsync(cancellationToken);
+
+        if (flashRows.Count == 0)
+        {
+            return detail;
+        }
+
+        var byVariant = flashRows.ToDictionary(r => r.ProductVariantId);
+        var variants = detail.Variants
+            .Select(v => byVariant.TryGetValue(v.Id, out var f) && f.Sold < f.Quota && f.FlashPrice < v.Price
+                ? v with
+                {
+                    FlashPrice = f.FlashPrice,
+                    FlashEndsAt = occurrence.EndsAt,
+                    FlashRemaining = f.Quota - f.Sold,
+                    FlashPerUserLimit = f.PerUserLimit
+                }
+                : v)
+            .ToList();
+
+        return detail with { Variants = variants };
     }
 
     // -----------------------------------------------------------------------

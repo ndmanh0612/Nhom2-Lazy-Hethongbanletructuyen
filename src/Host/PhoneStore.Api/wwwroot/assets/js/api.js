@@ -351,5 +351,16 @@ const Api = (() => {
         }
     };
 
-    return { auth, catalog, cart, order, admin, engagement, ApiError, getAccessToken, getUser, setSession, restoreSession, isAuthenticated, isStaff, request };
+    /* ---------------- Flash sale ---------------- */
+
+    const flashSale = {
+        get(slot) {
+            return request(slot === null || slot === undefined ? '/flash-sales' : `/flash-sales?slot=${slot}`);
+        },
+        setReminder(itemId, enabled) {
+            return request(`/flash-sales/items/${itemId}/reminder`, { method: enabled ? 'PUT' : 'DELETE' });
+        }
+    };
+
+    return { auth, catalog, cart, order, admin, engagement, flashSale, ApiError, getAccessToken, getUser, setSession, restoreSession, isAuthenticated, isStaff, request };
 })();

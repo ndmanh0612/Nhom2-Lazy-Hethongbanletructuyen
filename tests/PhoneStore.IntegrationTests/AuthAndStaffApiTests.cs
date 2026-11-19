@@ -53,7 +53,7 @@ public class AuthAndStaffApiTests : IAsyncLifetime
 
         var response = await _client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password = "Pass@123" },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password = "Pass@123" },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -117,7 +117,7 @@ public class AuthAndStaffApiTests : IAsyncLifetime
         using var client = _factory.CreateClient();
         await client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         // Đăng nhập để nhận cookie refresh token.
@@ -190,7 +190,7 @@ public class AuthAndStaffApiTests : IAsyncLifetime
         using var client = _factory.CreateClient();
         await client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         var loginResponse = await client.PostAsJsonAsync(
@@ -223,7 +223,7 @@ public class AuthAndStaffApiTests : IAsyncLifetime
         using var client = _factory.CreateClient();
         var registerResponse = await client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         var userId = (await registerResponse.Content.ReadFromJsonAsync<JsonElement>(Json))
@@ -261,7 +261,7 @@ public class AuthAndStaffApiTests : IAsyncLifetime
 
         var response = await adminClient.PostAsJsonAsync(
             "/api/v1/admin/staff",
-            new { email, password = "Staff@123", fullName = "Nhân Viên Mới", role = "STAFF", phone = "0912345678" },
+            new { email, password = "Staff@123", fullName = "Nhân Viên Mới", role = "STAFF", phone = TestPhone.Next() },
             Json);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);

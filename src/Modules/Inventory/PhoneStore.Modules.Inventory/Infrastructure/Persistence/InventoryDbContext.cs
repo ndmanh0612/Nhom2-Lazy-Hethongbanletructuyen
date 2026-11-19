@@ -30,6 +30,7 @@ public class InventoryDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
             entity.HasIndex(e => e.ProductVariantId).IsUnique();
+            entity.ToTable(t => t.HasCheckConstraint("ck_product_stocks_quantity", "\"StockQuantity\" >= 0"));
         });
 
         // N2LHTBLTT-21 (FR-14): Nhật ký tồn kho.

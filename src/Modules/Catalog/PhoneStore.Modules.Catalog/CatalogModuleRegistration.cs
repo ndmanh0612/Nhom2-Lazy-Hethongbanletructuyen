@@ -20,6 +20,8 @@ public static class CatalogModuleRegistration
         services.AddScoped<ICatalogService, CatalogService>();
         services.AddScoped<IEngagementService, EngagementService>();
         services.AddScoped<IProductPricingContract, ProductPricingContract>();
+        services.AddScoped<IFlashSaleService, FlashSaleService>();
+        services.AddScoped<IFlashSaleContract, FlashSaleContract>();
 
         return services;
     }

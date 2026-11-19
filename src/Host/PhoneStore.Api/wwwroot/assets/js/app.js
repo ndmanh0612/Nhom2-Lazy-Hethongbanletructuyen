@@ -207,12 +207,6 @@ const App = (() => {
         if (!modal) return;
 
         modal.querySelectorAll('[data-close-modal]').forEach(node => node.addEventListener('click', () => UI.closeModal('quick-login-modal')));
-        modal.querySelectorAll('[data-demo-email]').forEach(button => button.addEventListener('click', () => {
-            const form = document.getElementById('quick-login-form');
-            form.email.value = button.dataset.demoEmail;
-            form.password.value = button.dataset.demoPassword;
-        }));
-
         document.getElementById('quick-login-form').addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;

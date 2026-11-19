@@ -4,6 +4,16 @@ using PhoneStore.Modules.Identity.Application.DTOs;
 
 namespace PhoneStore.Modules.Identity.Application.Validators;
 
+/// <summary>Quy tắc dữ liệu chuẩn Việt Nam dùng chung.</summary>
+internal static class VietnamRules
+{
+    /// <summary>Di động VN: 0/+84/84 + đầu số 3,5,7,8,9 + 8 chữ số (vd 0912345678, +84912345678).</summary>
+    public const string MobilePhone = @"^(0|\+84|84)(3|5|7|8|9)\d{8}$";
+
+    /// <summary>Họ tên: chữ cái Unicode (có dấu tiếng Việt), khoảng trắng, dấu chấm, nháy đơn, gạch nối.</summary>
+    public const string PersonName = @"^\p{L}[\p{L}\s.'’-]*$";
+}
+
 /// <summary>
 /// FR-01 / FR-02: Validation cho đăng ký, đăng nhập và quản lý hồ sơ.
 /// </summary>
@@ -21,16 +31,18 @@ public class RegisterRequestValidator : AppValidator<RegisterRequest>
             .NotEmpty()
             .MinimumLength(8)
             .MaximumLength(72)
-            .Matches(@"^(?=.*[A-Za-z])(?=.*\d).+$")
-            .WithMessage("Mật khẩu phải có ít nhất 8 ký tự, gồm chữ và số.");
+            .Matches(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$")
+            .WithMessage("Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.");
 
         RuleFor(request => request.FullName)
             .NotEmpty()
+            .MinimumLength(2)
             .MaximumLength(100)
-            .WithMessage("Họ tên không được để trống và tối đa 100 ký tự.");
+            .Matches(VietnamRules.PersonName)
+            .WithMessage("Họ tên chỉ gồm chữ cái (có thể có dấu), tối thiểu 2 và tối đa 100 ký tự.");
 
         RuleFor(request => request.Phone)
-            .Matches(@"^(0|\+84)\d{8,11}$")
+            .Matches(VietnamRules.MobilePhone)
             .When(request => !string.IsNullOrWhiteSpace(request.Phone))
             .WithMessage("Số điện thoại không hợp lệ. Ví dụ hợp lệ: 0912345678.");
     }
@@ -63,7 +75,7 @@ public class UpdateProfileRequestValidator : AppValidator<UpdateProfileRequest>
             .WithMessage("Họ tên không được để trống và tối đa 100 ký tự.");
 
         RuleFor(request => request.Phone)
-            .Matches(@"^(0|\+84)\d{8,11}$")
+            .Matches(VietnamRules.MobilePhone)
             .When(request => !string.IsNullOrWhiteSpace(request.Phone))
             .WithMessage("Số điện thoại không hợp lệ. Ví dụ hợp lệ: 0912345678.");
     }
@@ -101,7 +113,7 @@ public class CreateAddressRequestValidator : AppValidator<CreateAddressRequest>
 
         RuleFor(request => request.ReceiverPhone)
             .NotEmpty()
-            .Matches(@"^(0|\+84)\d{8,11}$")
+            .Matches(VietnamRules.MobilePhone)
             .WithMessage("Số điện thoại không hợp lệ.");
 
         RuleFor(request => request.AddressText)
@@ -144,7 +156,7 @@ public class CreateStaffRequestValidator : AppValidator<CreateStaffRequest>
             .WithMessage("Vai trò chỉ nhận STAFF hoặc ADMIN.");
 
         RuleFor(request => request.Phone)
-            .Matches(@"^(0|\+84)\d{8,11}$")
+            .Matches(VietnamRules.MobilePhone)
             .When(request => !string.IsNullOrWhiteSpace(request.Phone))
             .WithMessage("Số điện thoại không hợp lệ.");
     }

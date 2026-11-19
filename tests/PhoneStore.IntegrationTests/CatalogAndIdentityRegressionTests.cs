@@ -271,7 +271,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Viết Hoa", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Viết Hoa", phone = TestPhone.Next(), password = "Pass@123" });
 
         status.Should().Be(HttpStatusCode.Created);
         body.GetProperty("data").GetProperty("email").GetString().Should().Be(email.ToLowerInvariant());
@@ -288,7 +288,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"nodigit.{Guid.NewGuid():N}@example.com",
                 fullName = "Khách Không Số",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "PasswordOnly"
             });
 
@@ -307,7 +307,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"shortpwd.{Guid.NewGuid():N}@example.com",
                 fullName = "Khách Mật Khẩu Ngắn",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "Ab1"
             });
 
@@ -344,7 +344,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"noname.{Guid.NewGuid():N}@example.com",
                 fullName = "   ",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "Pass@123"
             });
 
@@ -365,7 +365,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"dupcase.{suffix}@example.com",
                 fullName = "Khách Trùng Email",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "Pass@123"
             });
 
@@ -379,7 +379,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"DUPCASE.{suffix}@EXAMPLE.COM",
                 fullName = "Khách Trùng Email",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "Pass@123"
             });
 
@@ -401,7 +401,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Đăng Nhập", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Đăng Nhập", phone = TestPhone.Next(), password = "Pass@123" });
 
         var (status, body) = await ApiTestHelper.SendAsync(
             _client,
@@ -449,7 +449,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Tồn Tại", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Tồn Tại", phone = TestPhone.Next(), password = "Pass@123" });
 
         var (_, wrongPasswordBody) = await ApiTestHelper.SendAsync(
             _client,
@@ -481,7 +481,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             {
                 email = $"token.{Guid.NewGuid():N}@example.com",
                 fullName = "Khách Có Token",
-                phone = "0912345678",
+                phone = TestPhone.Next(),
                 password = "Pass@123"
             });
 
@@ -499,7 +499,7 @@ public class CatalogAndIdentityRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Vai Trò", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Vai Trò", phone = TestPhone.Next(), password = "Pass@123" });
 
         using var scope = _factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider

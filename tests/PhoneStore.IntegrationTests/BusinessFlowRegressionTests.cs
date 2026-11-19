@@ -481,7 +481,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Hồi Quy", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Hồi Quy", phone = TestPhone.Next(), password = "Pass@123" });
 
         registerStatus.Should().Be(HttpStatusCode.Created);
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
@@ -504,7 +504,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Tên Cũ", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Tên Cũ", phone = TestPhone.Next(), password = "Pass@123" });
 
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
 
@@ -514,13 +514,13 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             customerClient,
             HttpMethod.Patch,
             "/api/v1/me",
-            new { fullName = "Tên Mới", phone = "0999888777" });
+            new { fullName = "Tên Mới", phone = "0999888776" });
 
         updateStatus.Should().Be(HttpStatusCode.OK);
 
         var profile = await ApiTestHelper.GetDataAsync(customerClient, "/api/v1/me");
         profile.GetProperty("fullName").GetString().Should().Be("Tên Mới");
-        profile.GetProperty("phone").GetString().Should().Be("0999888777");
+        profile.GetProperty("phone").GetString().Should().Be("0999888776");
         profile.GetProperty("email").GetString().Should().Be(email);
     }
 
@@ -533,7 +533,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Đổi Mật Khẩu", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Đổi Mật Khẩu", phone = TestPhone.Next(), password = "Pass@123" });
 
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
 
@@ -558,7 +558,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Sai Mật", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Sai Mật", phone = TestPhone.Next(), password = "Pass@123" });
 
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
 
@@ -583,7 +583,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Đăng Nhập Lại", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Đăng Nhập Lại", phone = TestPhone.Next(), password = "Pass@123" });
 
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
 
@@ -625,7 +625,7 @@ public class BusinessFlowRegressionTests : IAsyncLifetime
             _client,
             HttpMethod.Post,
             "/api/v1/auth/register",
-            new { email, fullName = "Khách Địa Chỉ", phone = "0912345678", password = "Pass@123" });
+            new { email, fullName = "Khách Địa Chỉ", phone = TestPhone.Next(), password = "Pass@123" });
 
         var userId = registerBody.GetProperty("data").GetProperty("userId").GetInt64();
 

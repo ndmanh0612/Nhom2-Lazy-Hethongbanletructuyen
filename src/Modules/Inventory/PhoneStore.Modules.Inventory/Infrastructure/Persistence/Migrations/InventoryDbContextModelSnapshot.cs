@@ -52,7 +52,10 @@ namespace PhoneStore.Modules.Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductVariantId")
                         .IsUnique();
 
-                    b.ToTable("product_stocks", "inventory");
+                    b.ToTable("product_stocks", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_stocks_quantity", "\"StockQuantity\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Inventory.Domain.Entities.StockMovement", b =>

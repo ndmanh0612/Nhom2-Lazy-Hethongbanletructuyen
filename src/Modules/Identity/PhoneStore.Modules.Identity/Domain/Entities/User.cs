@@ -25,7 +25,7 @@ public class User : AggregateRoot<long>
             Email = normalizedEmail,
             PasswordHash = passwordHash,
             FullName = fullName.Trim(),
-            Phone = phone?.Trim(),
+            Phone = NormalizePhone(phone),
             Role = UserRole.CUSTOMER,
             IsActive = true,
             CreatedAt = DateTimeOffset.UtcNow,
@@ -41,7 +41,7 @@ public class User : AggregateRoot<long>
             Email = normalizedEmail,
             PasswordHash = passwordHash,
             FullName = fullName.Trim(),
-            Phone = phone?.Trim(),
+            Phone = NormalizePhone(phone),
             Role = UserRole.STAFF,
             IsActive = true,
             CreatedAt = DateTimeOffset.UtcNow,
@@ -73,7 +73,7 @@ public class User : AggregateRoot<long>
             Email = normalizedEmail,
             PasswordHash = passwordHash,
             FullName = fullName.Trim(),
-            Phone = phone?.Trim(),
+            Phone = NormalizePhone(phone),
             Role = role,
             IsActive = true,
             CreatedAt = DateTimeOffset.UtcNow,
@@ -81,10 +81,20 @@ public class User : AggregateRoot<long>
         };
     }
 
+    /// <summary>Chuẩn hoá số điện thoại về dạng 0xxxxxxxxx (bỏ khoảng trắng, đổi +84/84 thành 0); rỗng thành null.</summary>
+    public static string? NormalizePhone(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone)) return null;
+        var digits = new string(phone.Where(c => char.IsDigit(c) || c == '+').ToArray());
+        if (digits.StartsWith("+84")) digits = "0" + digits[3..];
+        else if (digits.StartsWith("84") && digits.Length == 11) digits = "0" + digits[2..];
+        return digits;
+    }
+
     public void UpdateProfile(string fullName, string? phone)
     {
         FullName = fullName.Trim();
-        Phone = phone?.Trim();
+        Phone = NormalizePhone(phone);
         Touch();
     }
 

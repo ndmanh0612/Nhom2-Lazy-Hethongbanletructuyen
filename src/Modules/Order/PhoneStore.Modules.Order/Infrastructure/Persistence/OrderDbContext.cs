@@ -43,7 +43,12 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
             entity.HasIndex(e => e.OrderNumber).IsUnique();
-            entity.HasIndex(e => e.CustomerId);
+            entity.HasIndex(e => new { e.CustomerId, e.CreatedAt });
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_orders_status", "\"Status\" IN ('PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'DELIVERY_FAILED', 'CANCELLED')");
+                t.HasCheckConstraint("ck_orders_amounts", "\"Subtotal\" >= 0 AND \"ShippingFee\" >= 0 AND \"TotalAmount\" >= 0");
+            });
             entity.HasIndex(e => e.CartId);
             entity.HasIndex(e => new { e.Status, e.CreatedAt });
 
@@ -71,6 +76,11 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
             entity.HasIndex(e => e.OrderId);
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_order_items_quantity", "\"Quantity\" > 0");
+                t.HasCheckConstraint("ck_order_items_unit_price", "\"UnitPrice\" >= 0");
+            });
         });
 
         modelBuilder.Entity<OrderStatusHistory>(entity =>

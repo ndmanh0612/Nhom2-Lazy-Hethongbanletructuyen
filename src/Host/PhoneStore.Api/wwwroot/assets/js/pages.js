@@ -46,7 +46,7 @@ const Pages = (() => {
 
             <section class="section" style="padding-top:0">
                 <div class="container">
-                    ${UI.flashSaleSection()}
+                    <div id="home-flash-sale"></div>
                 </div>
             </section>
 
@@ -151,7 +151,7 @@ const Pages = (() => {
             </section>`);
 
         UI.bindCarousel('banner-carousel');
-        UI.bindCountdown(document.getElementById('flash-sale'), Date.now() + Mock.flashSale.endsAtHours * 3600 * 1000);
+        loadHomeFlashSale();
     }
 
     /* ================= PRODUCT LIST ================= */
@@ -466,7 +466,7 @@ const Pages = (() => {
                     <img src="${escapeHtml(v.imageUrl || mainImage)}" alt="${escapeHtml(v.color)}" loading="lazy">
                     <span>
                         <strong>${escapeHtml(v.color || 'Mặc định')}</strong>
-                        <small>${v.stockQuantity > 0 ? formatCurrency(v.price) : 'Tạm hết hàng'}</small>
+                        <small>${v.stockQuantity > 0 ? formatCurrency(v.flashPrice && v.flashPrice < v.price ? v.flashPrice : v.price) : 'Tạm hết hàng'}</small>
                     </span>
                 </button>`).join('');
             document.querySelectorAll('#sku-colors [data-variant]').forEach(node => node.addEventListener('click', () => {
@@ -475,20 +475,29 @@ const Pages = (() => {
             }));
 
             const v = selectedVariant;
-            const discount = v.originalPrice && v.originalPrice > v.price ? Math.round((1 - v.price / v.originalPrice) * 100) : 0;
+            const isFlash = Boolean(v.flashPrice) && v.flashPrice < v.price;
+            const nowPrice = isFlash ? v.flashPrice : v.price;
+            const oldPrice = isFlash ? v.price : v.originalPrice;
+            const discount = oldPrice && oldPrice > nowPrice ? Math.round((1 - nowPrice / oldPrice) * 100) : 0;
             document.getElementById('sku-price').innerHTML = `
+                ${isFlash ? `<div class="sku-flash">⚡ <b>Flash Sale</b> · Kết thúc sau ${UI.countdownMarkup()} · Còn ${v.flashRemaining} suất · Tối đa ${v.flashPerUserLimit}/người</div>` : ''}
                 <div class="sku-price__main">
-                    <div class="sku-price__now">${formatCurrency(v.price)}</div>
-                    ${discount ? `<div class="sku-price__old"><del>${formatCurrency(v.originalPrice)}</del><span class="sku-price__badge">-${discount}%</span></div>` : ''}
+                    <div class="sku-price__now">${formatCurrency(nowPrice)}</div>
+                    ${discount ? `<div class="sku-price__old"><del>${formatCurrency(oldPrice)}</del><span class="sku-price__badge">-${discount}%</span></div>` : ''}
                 </div>
                 <div class="sku-price__or">Hoặc</div>
                 <div class="sku-price__inst">
-                    <div><b>${formatCurrency(Math.round(v.price / 12 / 100) * 100)}</b> /tháng</div>
+                    <div><b>${formatCurrency(Math.round(nowPrice / 12 / 100) * 100)}</b> /tháng</div>
                     <small>12 tháng, lãi suất 0%</small>
                 </div>
                 <div class="sku-price__stock${v.stockQuantity > 0 ? '' : ' is-out'}">
                     ${v.stockQuantity > 0 ? `✔ Còn hàng (${v.stockQuantity} sản phẩm)` : '✖ Tạm hết hàng'}
                 </div>`;
+
+            if (isFlash) {
+                // Hết giờ flash sale thì dựng lại trang để về giá thường.
+                UI.bindCountdown(document.getElementById('sku-price'), Date.parse(v.flashEndsAt), () => productDetail(params));
+            }
 
             const suffix = cap !== 'Tiêu chuẩn' && !product.name.includes(cap) ? ` ${cap}` : '';
             const colorSuffix = v.color && v.color !== 'Mặc định' ? ` - ${v.color}` : '';
@@ -1264,16 +1273,9 @@ const Pages = (() => {
                         <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
                     </form>
-                    <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
-                        <p class="field__hint" style="margin:0 0 8px">Tài khoản khách (ai cũng đăng nhập được)</p>
-                        <div class="demo-accounts">
-                            <button class="demo-account" type="button" data-demo-email="guest@phonestore.vn" data-demo-password="Guest@123"><strong>Khách</strong><span>guest@phonestore.vn</span></button>
-                        </div>
-                    </div>
                 </div>
             </div>`);
 
-        bindDemoButtons(document.getElementById('login-form'));
         addPasswordToggles(document.getElementById('login-form'));
 
         document.getElementById('login-form').addEventListener('submit', async event => {
@@ -1322,13 +1324,53 @@ const Pages = (() => {
         });
     }
 
-    function bindDemoButtons(form) {
-        if (!form) return;
-        document.querySelectorAll('[data-demo-email]').forEach(button => button.addEventListener('click', () => {
-            form.email.value = button.dataset.demoEmail;
-            form.password.value = button.dataset.demoPassword;
-            form.email.dispatchEvent(new Event('input'));
-        }));
+    /* Quy tắc kiểm tra dữ liệu chuẩn Việt Nam (khớp với validator phía API). */
+    const VN_RULES = {
+        name: /^\p{L}[\p{L}\s.'’-]*$/u,
+        phone: /^(0|\+84|84)(3|5|7|8|9)\d{8}$/,
+        email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+    };
+
+    /** Trả về chuỗi lỗi (hoặc '') cho từng trường của form đăng ký. */
+    function validateRegisterField(name, form) {
+        const value = form[name].value;
+        switch (name) {
+            case 'fullName': {
+                const text = value.trim().replace(/\s+/g, ' ');
+                if (!text) return 'Vui lòng nhập họ và tên.';
+                if (text.length < 2 || text.length > 100) return 'Họ và tên từ 2 đến 100 ký tự.';
+                if (!VN_RULES.name.test(text)) return 'Họ và tên chỉ gồm chữ cái, không chứa số hoặc ký tự đặc biệt.';
+                if (text.split(' ').length < 2) return 'Vui lòng nhập đầy đủ họ và tên (ít nhất 2 từ).';
+                return '';
+            }
+            case 'email': {
+                const text = value.trim();
+                if (!text) return 'Vui lòng nhập email.';
+                if (text.length > 254 || !VN_RULES.email.test(text)) return 'Email không hợp lệ. Ví dụ: ban@email.com';
+                return '';
+            }
+            case 'phone': {
+                const text = value.replace(/[\s.-]/g, '');
+                if (!text) return 'Vui lòng nhập số điện thoại.';
+                if (!VN_RULES.phone.test(text)) return 'Số điện thoại không hợp lệ (10 số, đầu 03/05/07/08/09). Ví dụ: 0912345678.';
+                return '';
+            }
+            case 'password': {
+                if (!value) return 'Vui lòng nhập mật khẩu.';
+                if (value.length < 8) return 'Mật khẩu tối thiểu 8 ký tự.';
+                if (value.length > 72) return 'Mật khẩu tối đa 72 ký tự.';
+                if (/\s/.test(value)) return 'Mật khẩu không được chứa khoảng trắng.';
+                if (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/\d/.test(value)) return 'Mật khẩu phải có chữ hoa, chữ thường và số.';
+                return '';
+            }
+            case 'confirmPassword':
+                if (!value) return 'Vui lòng nhập lại mật khẩu.';
+                return value === form.password.value ? '' : 'Mật khẩu nhập lại không khớp.';
+            case 'agree':
+                return form.agree.checked ? '' : 'Bạn cần đồng ý với điều khoản sử dụng và chính sách bảo mật.';
+            default:
+                return '';
+        }
     }
 
     function register() {
@@ -1336,20 +1378,28 @@ const Pages = (() => {
             window.location.hash = '#/tai-khoan';
             return;
         }
+        const field = (label, inner, name) => `
+            <label class="field">
+                <span class="field__label">${label}</span>
+                ${inner}
+                <span class="field__error" data-error-for="${name}" hidden></span>
+            </label>`;
         UI.render(`
             <div class="container">
                 <div class="auth-card">
                     <h2>Đăng ký tài khoản</h2>
                     <p>Tạo tài khoản để mua sắm nhanh hơn và theo dõi đơn hàng.</p>
-                    <form class="form" id="register-form">
-                        <label class="field"><span class="field__label">Họ và tên *</span><input name="fullName" required placeholder="Nguyễn Văn A"></label>
-                        <label class="field"><span class="field__label">Email *</span><input type="email" name="email" required placeholder="ban@email.com" autocomplete="username"></label>
-                        <label class="field"><span class="field__label">Số điện thoại</span><input name="phone" placeholder="0912345678"></label>
-                        <label class="field">
-                            <span class="field__label">Mật khẩu *</span>
-                            <input type="password" name="password" required minlength="8" placeholder="••••••••" autocomplete="new-password">
-                            <span class="field__hint">Tối thiểu 8 ký tự, gồm chữ và số.</span>
+                    <form class="form" id="register-form" novalidate>
+                        ${field('Họ và tên *', '<input name="fullName" maxlength="100" placeholder="Nguyễn Văn A" autocomplete="name">', 'fullName')}
+                        ${field('Email *', '<input type="email" name="email" maxlength="254" placeholder="ban@email.com" autocomplete="username">', 'email')}
+                        ${field('Số điện thoại *', '<input type="tel" name="phone" inputmode="numeric" maxlength="14" placeholder="0912345678" autocomplete="tel">', 'phone')}
+                        ${field('Mật khẩu *', '<input type="password" name="password" maxlength="72" placeholder="••••••••" autocomplete="new-password"><span class="field__hint">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số.</span>', 'password')}
+                        ${field('Nhập lại mật khẩu *', '<input type="password" name="confirmPassword" maxlength="72" placeholder="••••••••" autocomplete="new-password">', 'confirmPassword')}
+                        <label class="field" style="flex-direction:row;align-items:flex-start;gap:8px">
+                            <input type="checkbox" name="agree" style="margin-top:3px">
+                            <span style="font-size:13px">Tôi đã đọc và đồng ý với <a href="#/lien-he">Điều khoản sử dụng</a> và <a href="#/lien-he">Chính sách bảo mật</a>.</span>
                         </label>
+                        <span class="field__error" data-error-for="agree" hidden></span>
                         <div class="form__error" id="register-error" hidden></div>
                         <button class="btn btn--primary btn--block" type="submit">Đăng ký</button>
                         <p class="form__hint">Đã có tài khoản? <a href="#/dang-nhap">Đăng nhập</a></p>
@@ -1357,20 +1407,44 @@ const Pages = (() => {
                 </div>
             </div>`);
 
-        addPasswordToggles(document.getElementById('register-form'));
+        const form = document.getElementById('register-form');
+        addPasswordToggles(form);
 
-        document.getElementById('register-form').addEventListener('submit', async event => {
+        const names = ['fullName', 'email', 'phone', 'password', 'confirmPassword', 'agree'];
+        const showError = (name, message) => {
+            const box = form.querySelector(`[data-error-for="${name}"]`);
+            box.hidden = !message;
+            box.textContent = message;
+            form[name].setAttribute('aria-invalid', message ? 'true' : 'false');
+        };
+        names.forEach(name => {
+            const input = form[name];
+            input.addEventListener('blur', () => { if (name !== 'agree') showError(name, validateRegisterField(name, form)); });
+            input.addEventListener('change', () => showError(name, validateRegisterField(name, form)));
+            // Chỉ cho gõ số, +, khoảng trắng, chấm, gạch ngang vào ô điện thoại.
+            if (name === 'phone') input.addEventListener('input', () => { input.value = input.value.replace(/[^\d+\s.-]/g, ''); });
+        });
+
+        form.addEventListener('submit', async event => {
             event.preventDefault();
-            const form = event.target;
             const errorBox = document.getElementById('register-error');
+            errorBox.hidden = true;
+            let firstInvalid = null;
+            names.forEach(name => {
+                const message = validateRegisterField(name, form);
+                showError(name, message);
+                if (message && !firstInvalid) firstInvalid = form[name];
+            });
+            if (firstInvalid) { firstInvalid.focus(); return; }
+
             const button = form.querySelector('button[type="submit"]');
             button.disabled = true;
             try {
                 await Api.auth.register({
-                    fullName: form.fullName.value.trim(),
+                    fullName: form.fullName.value.trim().replace(/\s+/g, ' '),
                     email: form.email.value.trim(),
                     password: form.password.value,
-                    phone: form.phone.value.trim() || null
+                    phone: form.phone.value.replace(/[\s.-]/g, '')
                 });
                 UI.toast('Đăng ký tài khoản thành công.', 'success');
                 window.location.hash = App.afterLoginHash();
@@ -1382,40 +1456,116 @@ const Pages = (() => {
         });
     }
 
-    /* ================= FLASH SALE (MOCK) ================= */
+    /* ================= FLASH SALE ================= */
+
+    /** Khối flash sale ở trang chủ: tải khung đang diễn ra, ẩn cả khối nếu chưa có sản phẩm. */
+    async function loadHomeFlashSale() {
+        const holder = document.getElementById('home-flash-sale');
+        if (!holder) return;
+        const wrapper = holder.closest('section');
+        try {
+            const sale = await Api.flashSale.get();
+            const html = UI.flashSaleSection(sale);
+            if (!html) {
+                if (wrapper) wrapper.hidden = true;
+                return;
+            }
+            if (wrapper) wrapper.hidden = false;
+            holder.innerHTML = html;
+            UI.bindCountdown(holder, UI.flashTime(sale, sale.selected.endsAt), loadHomeFlashSale);
+        } catch (error) {
+            if (wrapper) wrapper.hidden = true;
+        }
+    }
+
+    function pad2(value) {
+        return String(value).padStart(2, '0');
+    }
 
     async function flashSalePage() {
         UI.loading('Đang tải chương trình flash sale...');
-        await Mock.wait();
 
-        const sale = Mock.flashSale;
-        const endTime = Date.now() + sale.endsAtHours * 3600 * 1000;
+        const draw = async (slot, announceStart = false) => {
+            let sale;
+            try {
+                sale = await Api.flashSale.get(slot);
+            } catch (error) {
+                UI.render(`<div class="container" style="padding:40px 0"><p style="color:var(--brand)">${escapeHtml(error.message)}</p></div>`);
+                return;
+            }
 
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Flash sale', href: '#/flash-sale' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Chương trình flash sale chưa có endpoint và bảng dữ liệu riêng trên backend, sản phẩm bên dưới là dữ liệu mô phỏng.')}
-                <div class="flash-sale" style="box-shadow:none;border:1px solid var(--line);margin-bottom:22px">
-                    <div class="flash-sale__head">
-                        <h3 class="flash-sale__title">⚡ ${escapeHtml(sale.title)}</h3>
-                        ${UI.countdownMarkup(endTime)}
+            const selected = sale.selected;
+            const ongoing = selected.status === 'ONGOING';
+            const target = UI.flashTime(sale, ongoing ? selected.endsAt : selected.startsAt);
+
+            UI.render(`
+                ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Flash sale', href: '#/flash-sale' }])}
+                <div class="container" id="flash-page" style="padding-bottom:44px">
+                    <div class="flash-sale" style="box-shadow:none;border:1px solid var(--line);margin-bottom:22px">
+                        <div class="flash-sale__head">
+                            <h3 class="flash-sale__title">⚡ Flash Sale ${pad2(selected.hour)}:00</h3>
+                            <span class="flash-sale__sub">${ongoing ? 'Kết thúc sau' : 'Bắt đầu sau'}</span>
+                            ${UI.countdownMarkup()}
+                        </div>
+                        <div class="flash-tabs" role="tablist">
+                            ${sale.slots.map(item => `
+                                <button type="button" role="tab" class="flash-tab${item.hour === selected.hour ? ' is-active' : ''}" data-slot="${item.hour}">
+                                    <b>${pad2(item.hour)}:00</b>
+                                    <span>${item.status === 'ONGOING' ? 'Đang diễn ra' : 'Sắp diễn ra'}</span>
+                                </button>`).join('')}
+                        </div>
                     </div>
-                </div>
-                <div class="flash-sale__track" style="grid-auto-columns:minmax(220px,1fr)">
-                    ${sale.items.map(UI.flashCard).join('')}
-                </div>
-                <div class="info-page" style="margin-top:22px">
-                    <h2>Luật chương trình</h2>
-                    <ul>
-                        <li>Mỗi tài khoản được mua tối đa 01 sản phẩm trong mỗi đợt flash sale.</li>
-                        <li>Số lượng mỗi đợt giới hạn theo lượt còn hiển thị trên thẻ sản phẩm.</li>
-                        <li>Không áp dụng đồng thời với mã giảm giá khác trong cùng đơn hàng.</li>
-                        <li>Đơn hàng flash sale vẫn áp dụng chính sách đổi trả 30 ngày.</li>
-                    </ul>
-                </div>
-            </div>`);
+                    ${sale.items.length
+                        ? `<div class="flash-grid">${sale.items.map(item => UI.flashCard(item, selected.status)).join('')}</div>`
+                        : '<div class="empty-state" style="padding:40px 0;text-align:center;color:var(--ink-soft)">Chưa có sản phẩm trong khung giờ này.</div>'}
+                    <div class="info-page" style="margin-top:22px">
+                        <h2>Luật chương trình</h2>
+                        <ul>
+                            <li>Flash sale diễn ra 6 khung giờ mỗi ngày: 00:00, 09:00, 12:00, 15:00, 18:00 và 21:00. Mỗi khung kéo dài đến khung kế tiếp.</li>
+                            <li>Mỗi tài khoản chỉ mua tối đa số sản phẩm ghi trên thẻ (thường là 01) cho mỗi sản phẩm trong mỗi khung giờ.</li>
+                            <li>Số suất mỗi khung giới hạn; hết suất hoặc hết giờ, sản phẩm trở về giá bán thường.</li>
+                            <li>Giá flash sale được chốt khi bạn đặt hàng, không chốt khi bỏ vào giỏ. Đơn bị huỷ sẽ hoàn lại suất.</li>
+                            <li>Đơn hàng flash sale vẫn áp dụng chính sách đổi trả 30 ngày.</li>
+                        </ul>
+                    </div>
+                </div>`);
 
-        UI.bindCountdown(document.querySelector('.container'), endTime);
+            const page = document.getElementById('flash-page');
+
+            page.querySelectorAll('[data-slot]').forEach(tab => tab.addEventListener('click', () => {
+                const hour = Number(tab.dataset.slot);
+                if (hour !== selected.hour) draw(hour);
+            }));
+
+            page.querySelectorAll('[data-remind]').forEach(button => button.addEventListener('click', async () => {
+                if (!Api.isAuthenticated()) {
+                    UI.toast('Vui lòng đăng nhập để đặt nhắc.', 'info');
+                    window.location.hash = '#/dang-nhap';
+                    return;
+                }
+                const turnOn = !button.classList.contains('is-on');
+                button.disabled = true;
+                try {
+                    await Api.flashSale.setReminder(Number(button.dataset.remind), turnOn);
+                    button.classList.toggle('is-on', turnOn);
+                    button.textContent = turnOn ? '✔ Đã đặt nhắc' : '🔔 Nhắc tôi';
+                    UI.toast(turnOn ? 'Đã lưu nhắc. Trang này sẽ báo khi flash sale bắt đầu.' : 'Đã bỏ nhắc.', 'success');
+                } catch (error) {
+                    UI.toast(error.message, 'error');
+                } finally {
+                    button.disabled = false;
+                }
+            }));
+
+            if (announceStart && ongoing && sale.items.some(item => item.isReminded)) {
+                UI.toast('⚡ Flash sale đã bắt đầu — sản phẩm bạn đặt nhắc đang mở bán!', 'success');
+            }
+
+            // Hết giờ khung này (hoặc khung sắp tới đã bắt đầu) → tải lại để sang khung mới.
+            UI.bindCountdown(page, target, () => draw(ongoing ? null : selected.hour, !ongoing));
+        };
+
+        await draw(null);
     }
 
     /* ================= NEWS (MOCK) ================= */
