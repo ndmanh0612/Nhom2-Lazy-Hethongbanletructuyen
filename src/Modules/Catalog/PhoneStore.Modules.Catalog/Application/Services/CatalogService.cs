@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Contracts.Catalog;
 using PhoneStore.BuildingBlocks.Domain;
 using PhoneStore.BuildingBlocks.Exceptions;
 using PhoneStore.Modules.Catalog.Application.DTOs;
+using PhoneStore.Modules.Catalog.Domain;
 using PhoneStore.Modules.Catalog.Domain.Entities;
 using PhoneStore.Modules.Catalog.Infrastructure.Persistence;
 
@@ -49,12 +52,18 @@ public class CatalogService : ICatalogService
     private readonly CatalogDbContext _dbContext;
     private readonly IEventBus? _eventBus;
     private readonly IFileStorageService? _fileStorageService;
+    private readonly IOutputCacheStore? _outputCacheStore;
 
-    public CatalogService(CatalogDbContext dbContext, IEventBus? eventBus = null, IFileStorageService? fileStorageService = null)
+    public CatalogService(
+        CatalogDbContext dbContext,
+        IEventBus? eventBus = null,
+        IFileStorageService? fileStorageService = null,
+        IOutputCacheStore? outputCacheStore = null)
     {
         _dbContext = dbContext;
         _eventBus = eventBus;
         _fileStorageService = fileStorageService;
+        _outputCacheStore = outputCacheStore;
     }
 
     // -----------------------------------------------------------------------
@@ -112,7 +121,8 @@ public class CatalogService : ICatalogService
 
         var category = Category.Create(trimmedName);
         _dbContext.Categories.Add(category);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await SaveCategoryWithUniqueCheckAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new CategoryDto(category.Id, category.Name, category.IsActive));
     }
@@ -143,8 +153,32 @@ public class CatalogService : ICatalogService
             throw new ConflictException("Tên danh mục đã tồn tại.", "CATEGORY_ALREADY_EXISTS");
         }
 
+        var nameChanged = !string.Equals(category.Name, trimmedName, StringComparison.Ordinal);
         category.Update(trimmedName, request.IsActive);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (nameChanged)
+        {
+            var affectedProducts = await _dbContext.Products
+                .Where(p => p.CategoryId == categoryId)
+                .ToListAsync(cancellationToken);
+
+            if (affectedProducts.Count > 0)
+            {
+                var brandIds = affectedProducts.Select(p => p.BrandId).Distinct().ToList();
+                var brands = await _dbContext.Brands
+                    .AsNoTracking()
+                    .Where(b => brandIds.Contains(b.Id))
+                    .ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+
+                foreach (var product in affectedProducts)
+                {
+                    product.UpdateSearchText(brands.GetValueOrDefault(product.BrandId), trimmedName);
+                }
+            }
+        }
+
+        await SaveCategoryWithUniqueCheckAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new CategoryDto(category.Id, category.Name, category.IsActive));
     }
@@ -162,12 +196,14 @@ public class CatalogService : ICatalogService
         {
             category.Update(category.Name, isActive: false);
             await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
             return Result.Success("Danh mục đã được vô hiệu hóa (xóa mềm) do đang có sản phẩm tham chiếu.");
         }
 
         _dbContext.Categories.Remove(category);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success("Xóa danh mục thành công.");
     }
@@ -227,7 +263,8 @@ public class CatalogService : ICatalogService
 
         var brand = Brand.Create(trimmedName);
         _dbContext.Brands.Add(brand);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await SaveBrandWithUniqueCheckAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new BrandDto(brand.Id, brand.Name, brand.IsActive));
     }
@@ -258,8 +295,32 @@ public class CatalogService : ICatalogService
             throw new ConflictException("Tên thương hiệu đã tồn tại.", "BRAND_ALREADY_EXISTS");
         }
 
+        var nameChanged = !string.Equals(brand.Name, trimmedName, StringComparison.Ordinal);
         brand.Update(trimmedName, request.IsActive);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (nameChanged)
+        {
+            var affectedProducts = await _dbContext.Products
+                .Where(p => p.BrandId == brandId)
+                .ToListAsync(cancellationToken);
+
+            if (affectedProducts.Count > 0)
+            {
+                var categoryIds = affectedProducts.Select(p => p.CategoryId).Distinct().ToList();
+                var categories = await _dbContext.Categories
+                    .AsNoTracking()
+                    .Where(c => categoryIds.Contains(c.Id))
+                    .ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+
+                foreach (var product in affectedProducts)
+                {
+                    product.UpdateSearchText(trimmedName, categories.GetValueOrDefault(product.CategoryId));
+                }
+            }
+        }
+
+        await SaveBrandWithUniqueCheckAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new BrandDto(brand.Id, brand.Name, brand.IsActive));
     }
@@ -277,12 +338,14 @@ public class CatalogService : ICatalogService
         {
             brand.Update(brand.Name, isActive: false);
             await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
             return Result.Success("Thương hiệu đã được vô hiệu hóa (xóa mềm) do đang có sản phẩm tham chiếu.");
         }
 
         _dbContext.Brands.Remove(brand);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success("Xóa thương hiệu thành công.");
     }
@@ -345,8 +408,19 @@ public class CatalogService : ICatalogService
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var search = query.Search.Trim().ToLower();
-            baseQuery = baseQuery.Where(p => p.Name.ToLower().Contains(search));
+            var tokens = SearchTextNormalizer.Normalize(query.Search)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            foreach (var token in tokens)
+            {
+                var escaped = EscapeLikePattern(token);
+                var searchPattern = $"%{escaped}%";
+                var skuPattern = $"%{escaped.ToUpperInvariant()}%";
+
+                baseQuery = baseQuery.Where(p =>
+                    EF.Functions.Like(p.SearchText, searchPattern, "\\")
+                    || p.Variants.Any(v => v.IsActive && EF.Functions.Like(v.Sku, skuPattern, "\\")));
+            }
         }
 
         if (query.CategoryId.HasValue)
@@ -460,14 +534,16 @@ public class CatalogService : ICatalogService
 
     public async Task<Result<ProductDetailDto>> CreateProductAsync(CreateProductRequest request, CancellationToken cancellationToken = default)
     {
-        await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
+        var (category, brand) = await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
 
         var product = Product.Create(
             request.CategoryId,
             request.BrandId,
             request.Name,
             request.Description,
-            request.SpecificationsJson);
+            request.SpecificationsJson ?? "{}");
+
+        product.UpdateSearchText(brand.Name, category.Name);
 
         if (request.Variants is not null && request.Variants.Count > 0)
         {
@@ -511,6 +587,7 @@ public class CatalogService : ICatalogService
 
         _dbContext.Products.Add(product);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         if (_eventBus is not null)
         {
@@ -520,10 +597,7 @@ public class CatalogService : ICatalogService
             }
         }
 
-        var category = await _dbContext.Categories.FindAsync([product.CategoryId], cancellationToken);
-        var brand = await _dbContext.Brands.FindAsync([product.BrandId], cancellationToken);
-
-        return Result.Success(ToDetailDto(product, category?.Name, brand?.Name));
+        return Result.Success(ToDetailDto(product, category.Name, brand.Name));
     }
 
     public async Task<Result<ProductDetailDto>> UpdateProductAsync(long productId, UpdateProductRequest request, CancellationToken cancellationToken = default)
@@ -534,15 +608,15 @@ public class CatalogService : ICatalogService
             throw new NotFoundException("Không tìm thấy sản phẩm.", "PRODUCT_NOT_FOUND");
         }
 
-        await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
+        var (category, brand) = await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
 
-        product.UpdateInfo(request.Name, request.Description, request.SpecificationsJson, request.IsActive);
+        product.UpdateClassification(request.CategoryId, request.BrandId);
+        product.UpdateInfo(request.Name, request.Description, request.SpecificationsJson ?? "{}", request.IsActive);
+        product.UpdateSearchText(brand.Name, category.Name);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
-        var category = await _dbContext.Categories.FindAsync([product.CategoryId], cancellationToken);
-        var brand = await _dbContext.Brands.FindAsync([product.BrandId], cancellationToken);
-
-        return Result.Success(ToDetailDto(product, category?.Name, brand?.Name));
+        return Result.Success(ToDetailDto(product, category.Name, brand.Name));
     }
 
     public async Task<Result> DeleteProductAsync(long productId, CancellationToken cancellationToken = default)
@@ -555,6 +629,7 @@ public class CatalogService : ICatalogService
 
         product.UpdateInfo(product.Name, product.Description, product.SpecificationsJson, isActive: false);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success();
     }
@@ -597,6 +672,7 @@ public class CatalogService : ICatalogService
 
         product.AddVariant(variant);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         if (_eventBus is not null)
         {
@@ -617,6 +693,7 @@ public class CatalogService : ICatalogService
         variant.UpdatePrice(request.Price);
         variant.SetActive(request.IsActive);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(ToVariantDto(variant));
     }
@@ -631,6 +708,7 @@ public class CatalogService : ICatalogService
 
         variant.SetActive(false);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success();
     }
@@ -682,6 +760,7 @@ public class CatalogService : ICatalogService
         var image = ProductImage.Create(productId, request.ImageUrl, request.SortOrder);
         product.AddImage(image);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new ProductImageDto(image.Id, image.ImageUrl, image.SortOrder));
     }
@@ -713,6 +792,7 @@ public class CatalogService : ICatalogService
 
         _dbContext.ProductImages.Remove(image);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success();
     }
@@ -748,6 +828,7 @@ public class CatalogService : ICatalogService
         var image = ProductImage.Create(productId, publicUrl, sortOrder);
         product.AddImage(image);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await EvictCatalogCacheAsync(cancellationToken);
 
         return Result.Success(new ProductImageDto(image.Id, image.ImageUrl, image.SortOrder));
     }
@@ -825,21 +906,77 @@ public class CatalogService : ICatalogService
         return query.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
     }
 
-    private async Task EnsureCategoryAndBrandExistAsync(long categoryId, long brandId, CancellationToken cancellationToken)
+    private Task SaveCategoryWithUniqueCheckAsync(CancellationToken cancellationToken)
+        => SaveWithUniqueNameCheckAsync(
+            "IX_categories_Name_Lower",
+            "IX_categories_Name",
+            "Tên danh mục đã tồn tại.",
+            "CATEGORY_ALREADY_EXISTS",
+            cancellationToken);
+
+    private Task SaveBrandWithUniqueCheckAsync(CancellationToken cancellationToken)
+        => SaveWithUniqueNameCheckAsync(
+            "IX_brands_Name_Lower",
+            "IX_brands_Name",
+            "Tên thương hiệu đã tồn tại.",
+            "BRAND_ALREADY_EXISTS",
+            cancellationToken);
+
+    private async Task SaveWithUniqueNameCheckAsync(
+        string indexLower,
+        string indexExact,
+        string conflictMessage,
+        string conflictCode,
+        CancellationToken cancellationToken)
     {
-        var categoryExists = await _dbContext.Categories
-            .AnyAsync(c => c.Id == categoryId && c.IsActive, cancellationToken);
-        if (!categoryExists)
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgEx
+            && pgEx.SqlState == PostgresErrorCodes.UniqueViolation
+            && (string.Equals(pgEx.ConstraintName, indexLower, StringComparison.Ordinal)
+                || string.Equals(pgEx.ConstraintName, indexExact, StringComparison.Ordinal)))
+        {
+            _dbContext.ChangeTracker.Clear();
+            throw new ConflictException(conflictMessage, conflictCode);
+        }
+    }
+
+    private Task EvictCatalogCacheAsync(CancellationToken cancellationToken)
+    {
+        return _outputCacheStore is null
+            ? Task.CompletedTask
+            : _outputCacheStore.EvictByTagAsync("catalog", cancellationToken).AsTask();
+    }
+
+    private static string EscapeLikePattern(string value)
+    {
+        return value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+    }
+
+    private async Task<(Category Category, Brand Brand)> EnsureCategoryAndBrandExistAsync(long categoryId, long brandId, CancellationToken cancellationToken)
+    {
+        var category = await _dbContext.Categories
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == categoryId && c.IsActive, cancellationToken);
+        if (category is null)
         {
             throw new ValidationException("categoryId", "Danh mục không tồn tại hoặc đã bị ẩn.");
         }
 
-        var brandExists = await _dbContext.Brands
-            .AnyAsync(b => b.Id == brandId && b.IsActive, cancellationToken);
-        if (!brandExists)
+        var brand = await _dbContext.Brands
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Id == brandId && b.IsActive, cancellationToken);
+        if (brand is null)
         {
             throw new ValidationException("brandId", "Thương hiệu không tồn tại hoặc đã bị ẩn.");
         }
+
+        return (category, brand);
     }
 
     private static ProductVariantDto ToVariantDto(ProductVariant variant)

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.Modules.Catalog.Application.DTOs;
 using PhoneStore.Modules.Catalog.Application.Services;
@@ -27,6 +28,7 @@ public class BrandsController : ControllerBase
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetBrands(CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetBrandsAsync(false, cancellationToken);
@@ -38,6 +40,7 @@ public class BrandsController : ControllerBase
     /// </summary>
     [HttpGet("{id:long}")]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetBrandById(long id, CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetBrandByIdAsync(id, cancellationToken);
@@ -59,7 +62,6 @@ public class BrandsController : ControllerBase
     /// FR-12: Cập nhật tên / trạng thái của thương hiệu.
     /// </summary>
     [HttpPut("/api/v1/admin/brands/{brandId:long}")]
-    [HttpPatch("/api/v1/admin/brands/{brandId:long}")]
     [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
     public async Task<IActionResult> UpdateBrand(
         long brandId,

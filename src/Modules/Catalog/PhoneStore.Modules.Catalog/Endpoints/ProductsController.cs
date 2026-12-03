@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.Modules.Catalog.Application.DTOs;
@@ -28,6 +29,7 @@ public class ProductsController : ControllerBase
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetProducts([FromQuery] ProductFilterQuery query, CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetProductsAsync(query, cancellationToken);
@@ -39,6 +41,7 @@ public class ProductsController : ControllerBase
     /// </summary>
     [HttpGet("{id:long}")]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetProductById(long id, CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetProductByIdAsync(id, cancellationToken);
