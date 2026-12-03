@@ -1,4 +1,8 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Identity.Infrastructure.Persistence;
 using PhoneStore.Modules.Catalog.Infrastructure.Persistence;
@@ -76,6 +80,75 @@ builder.Services.AddCors(options =>
     });
 });
 
+// P2-A: Rate limiting theo từng người dùng (partition theo UserId, fallback IP nếu chưa đăng nhập).
+var perUserPermitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:PerUser:PermitLimit", 30));
+var perUserWindowSeconds = Math.Max(1, builder.Configuration.GetValue("RateLimiting:PerUser:WindowSeconds", 60));
+var unauthenticatedPermitLimit = Math.Max(1, builder.Configuration.GetValue("RateLimiting:Unauthenticated:PermitLimit", 15));
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        }
+
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        var response = new ErrorResponse
+        {
+            Code = "RATE_LIMIT_EXCEEDED",
+            Message = "Bạn thao tác quá nhanh. Vui lòng thử lại sau.",
+            RequestId = context.HttpContext.TraceIdentifier,
+            Timestamp = DateTimeOffset.UtcNow
+        };
+        await context.HttpContext.Response.WriteAsJsonAsync(response, cancellationToken);
+    };
+
+    options.AddPolicy("per-user", httpContext =>
+    {
+        var principal = httpContext.User;
+        var subject = principal?.Identity?.IsAuthenticated == true
+            ? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
+              ?? principal.FindFirst("sub")?.Value
+            : null;
+
+        if (!string.IsNullOrWhiteSpace(subject))
+        {
+            return RateLimitPartition.GetFixedWindowLimiter(
+                $"user:{subject}",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = perUserPermitLimit,
+                    Window = TimeSpan.FromSeconds(perUserWindowSeconds),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                });
+        }
+
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"ip:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = unauthenticatedPermitLimit,
+                Window = TimeSpan.FromSeconds(perUserWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
+
+// P3: OutputCache cho danh mục Catalog công khai (thời hạn 5 phút, tag "catalog").
+builder.Services.AddOutputCache(options =>
+{
+    options.AddPolicy("catalog", policy => policy
+        .Tag("catalog")
+        .Expire(TimeSpan.FromMinutes(5)));
+});
+
 // N2LHTBLTT-41: Hỗ trợ chạy sau reverse proxy (nginx / traefik / cloud load balancer).
 // ForwardedHeaders phải được đăng ký trước khi pipeline dựng, nếu không
 // scheme/host gốc sẽ bị sai và cookie Secure + CORS origin sẽ không khớp.
@@ -150,6 +223,8 @@ app.UseCors("AllowApp");
 // Exception middleware bao cả xác thực vì việc kiểm tra phiên có truy vấn DB.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
+app.UseOutputCache();
 
 // N2LHTBLTT-38: Bảo vệ CSRF cho các endpoint dùng cookie để xác thực.
 app.UseMiddleware<CsrfProtectionMiddleware>();

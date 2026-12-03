@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.Modules.Catalog.Application.DTOs;
 using PhoneStore.Modules.Catalog.Application.Services;
@@ -27,6 +28,7 @@ public class CategoriesController : ControllerBase
     /// </summary>
     [HttpGet]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetCategories(CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetCategoriesAsync(false, cancellationToken);
@@ -38,6 +40,7 @@ public class CategoriesController : ControllerBase
     /// </summary>
     [HttpGet("{id:long}")]
     [AllowAnonymous]
+    [OutputCache(PolicyName = "catalog")]
     public async Task<IActionResult> GetCategoryById(long id, CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetCategoryByIdAsync(id, cancellationToken);
@@ -59,7 +62,6 @@ public class CategoriesController : ControllerBase
     /// FR-12: Cập nhật tên / trạng thái của danh mục.
     /// </summary>
     [HttpPut("/api/v1/admin/categories/{categoryId:long}")]
-    [HttpPatch("/api/v1/admin/categories/{categoryId:long}")]
     [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
     public async Task<IActionResult> UpdateCategory(
         long categoryId,

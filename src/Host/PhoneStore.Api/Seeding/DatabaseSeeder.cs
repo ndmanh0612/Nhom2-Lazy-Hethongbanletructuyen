@@ -64,8 +64,13 @@ public static class DatabaseSeeder
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var iphone15 = Product.Create(phoneCategory.Id, brandApple.Id, "iPhone 15", "Smartphone flagship của Apple.");
+        iphone15.UpdateSearchText(brandApple.Name, phoneCategory.Name);
+
         var galaxyS24 = Product.Create(phoneCategory.Id, brandSamsung.Id, "Galaxy S24", "Smartphone cao cấp của Samsung.");
+        galaxyS24.UpdateSearchText(brandSamsung.Name, phoneCategory.Name);
+
         var dellXps = Product.Create(laptopCategory.Id, brandDell.Id, "Dell XPS 15", "Laptop cao cấp cho dân văn phòng.");
+        dellXps.UpdateSearchText(brandDell.Name, laptopCategory.Name);
 
         dbContext.Products.AddRange(iphone15, galaxyS24, dellXps);
         await dbContext.SaveChangesAsync(cancellationToken);

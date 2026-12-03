@@ -7,6 +7,7 @@ public class Product : AggregateRoot<long>
     public long CategoryId { get; private set; }
     public long BrandId { get; private set; }
     public string Name { get; private set; } = string.Empty;
+    public string SearchText { get; private set; } = string.Empty;
     public string Description { get; private set; } = string.Empty;
     public string SpecificationsJson { get; private set; } = "{}";
     public bool IsActive { get; private set; } = true;
@@ -21,11 +22,13 @@ public class Product : AggregateRoot<long>
 
     public static Product Create(long categoryId, long brandId, string name, string description, string specificationsJson = "{}")
     {
+        var trimmedName = name.Trim();
         return new Product
         {
             CategoryId = categoryId,
             BrandId = brandId,
-            Name = name.Trim(),
+            Name = trimmedName,
+            SearchText = SearchTextNormalizer.Normalize(trimmedName),
             Description = description.Trim(),
             SpecificationsJson = string.IsNullOrWhiteSpace(specificationsJson) ? "{}" : specificationsJson,
             IsActive = true,
@@ -47,9 +50,23 @@ public class Product : AggregateRoot<long>
     public void UpdateInfo(string name, string description, string specificationsJson, bool isActive)
     {
         Name = name.Trim();
+        SearchText = SearchTextNormalizer.Normalize(Name);
         Description = description.Trim();
         SpecificationsJson = specificationsJson;
         IsActive = isActive;
+        Touch();
+    }
+
+    public void UpdateSearchText(string? brandName, string? categoryName)
+    {
+        SearchText = SearchTextNormalizer.Combine(Name, brandName, categoryName);
+        Touch();
+    }
+
+    public void UpdateClassification(long categoryId, long brandId)
+    {
+        CategoryId = categoryId;
+        BrandId = brandId;
         Touch();
     }
 }
