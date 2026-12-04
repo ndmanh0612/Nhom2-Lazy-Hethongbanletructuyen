@@ -3,7 +3,6 @@
    ========================================================================== */
 
 const App = (() => {
-    const compareList = [];
     // Trang người dùng đang xem trước khi vào đăng nhập/đăng ký → đăng nhập xong quay lại đúng chỗ.
     let returnTo = '#/';
     const AUTH_PATHS = ['/dang-nhap', '/dang-ky'];
@@ -36,13 +35,7 @@ const App = (() => {
         { pattern: '/tai-khoan', handler: Pages.account },
         { pattern: '/dang-nhap', handler: Pages.login },
         { pattern: '/dang-ky', handler: Pages.register },
-        { pattern: '/khuyen-mai', handler: Pages.promotionsPage },
         { pattern: '/flash-sale', handler: Pages.flashSalePage },
-        { pattern: '/tin-tuc', handler: Pages.newsPage },
-        { pattern: '/cau-hoi', handler: Pages.faqPage },
-        { pattern: '/tra-gop', handler: Pages.installmentPage },
-        { pattern: '/cua-hang', handler: Pages.storesPage },
-        { pattern: '/so-sanh', handler: Pages.comparePage },
         { pattern: '/chinh-sach/:id', handler: Pages.policyPage },
         { pattern: '/tra-cuu-don-hang', handler: Pages.orderLookup },
         { pattern: '/yeu-thich', handler: Pages.wishlistPage }
@@ -140,8 +133,7 @@ const App = (() => {
                 '<a class="category-link category-link--all" href="#/san-pham">☰ Tất cả sản phẩm</a>',
                 ...categories.map(category => `
                     <a class="category-link" href="#/danh-muc/${category.id}">${UI.escapeHtml(category.name)}</a>`),
-                '<a class="category-link" href="#/flash-sale">⚡ Flash sale</a>',
-                '<a class="category-link" href="#/tra-gop">Trả góp 0%</a>'
+                '<a class="category-link" href="#/flash-sale">⚡ Flash sale</a>'
             ].join('');
         } catch {
             bar.innerHTML = '<a class="category-link" href="#/san-pham">Tất cả sản phẩm</a>';
@@ -326,14 +318,6 @@ const App = (() => {
                 return;
             }
 
-            const compareButton = event.target.closest('[data-compare]');
-            if (compareButton) {
-                event.preventDefault();
-                const productId = Number(compareButton.dataset.compare);
-                compareProducts({ id: productId });
-                return;
-            }
-
             const wishlistButton = event.target.closest('[data-wishlist]');
             if (wishlistButton) {
                 event.preventDefault();
@@ -374,37 +358,6 @@ const App = (() => {
         }
     }
 
-    function compareProducts(product) {
-        const productId = product.id;
-        if (!compareList.includes(productId)) {
-            compareList.push(productId);
-        }
-        renderCompareBar();
-        window.location.hash = `#/so-sanh?ids=${compareList.join(',')}`;
-        return compareList;
-    }
-
-    function renderCompareBar() {
-        const existing = document.getElementById('compare-bar');
-        if (existing) existing.remove();
-        if (compareList.length === 0) return;
-
-        const bar = document.createElement('div');
-        bar.className = 'compare-bar';
-        bar.id = 'compare-bar';
-        bar.innerHTML = `
-            <span>Đã chọn <b>${compareList.length}</b> sản phẩm để so sánh</span>
-            <span class="compare-bar__dots">${compareList.map(id => `<span>#${id}</span>`).join('')}</span>
-            <a class="btn btn--primary btn--sm" href="#/so-sanh?ids=${compareList.join(',')}">So sánh ngay</a>
-            <button class="btn btn--ghost btn--sm" type="button" data-compare-clear>×</button>`;
-        document.body.appendChild(bar);
-
-        bar.querySelector('[data-compare-clear]').addEventListener('click', () => {
-            compareList.length = 0;
-            renderCompareBar();
-        });
-    }
-
     /* ---------------- Init ---------------- */
 
     async function init() {
@@ -422,5 +375,5 @@ const App = (() => {
 
     document.addEventListener('DOMContentLoaded', init);
 
-    return { init, route, refreshCartBadge, openQuickLogin, compareProducts, afterLoginHash, logout, pushWishlist };
+    return { init, route, refreshCartBadge, openQuickLogin, afterLoginHash, logout, pushWishlist };
 })();

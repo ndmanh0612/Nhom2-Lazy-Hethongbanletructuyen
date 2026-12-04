@@ -184,7 +184,6 @@ const UI = (() => {
                     ${stock === null ? '' : `<div class="product-card__note${stock > 0 ? '' : ' product-card__note--out'}">${stock > 0 ? `Còn ${stock} sản phẩm` : 'Tạm hết hàng'}</div>`}
                     <div class="product-card__actions">
                         <button class="btn btn--primary btn--sm" data-add-to-cart="${product.id}" data-variants='${escapeHtml(JSON.stringify(product.variants || []))}'>Thêm vào giỏ</button>
-                        <button class="btn btn--ghost btn--sm" data-compare="${product.id}">So sánh</button>
                     </div>
                 </div>
             </article>`;
@@ -320,7 +319,7 @@ const UI = (() => {
                 <div class="flash-sale__head">
                     <h3 class="flash-sale__title">⚡ ${escapeHtml(sale.title)}</h3>
                     ${countdownMarkup(endTime)}
-                    ${options.showLink !== false ? '<a href="#/khuyen-mai" style="margin-left:auto;color:var(--brand);font-size:13px;font-weight:600">Xem tất cả →</a>' : ''}
+                    ${options.showLink !== false ? '<a href="#/flash-sale" style="margin-left:auto;color:var(--brand);font-size:13px;font-weight:600">Xem tất cả →</a>' : ''}
                 </div>
                 <div class="flash-sale__track">
                     ${sale.items.map(flashCard).join('')}
