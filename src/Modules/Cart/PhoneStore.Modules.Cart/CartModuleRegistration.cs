@@ -18,11 +18,14 @@ public static class CartModuleRegistration
 {
     public static IServiceCollection AddCartModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
+        var connectionString = configuration.GetConnectionString("CartConnection")
+            ?? configuration.GetConnectionString("DefaultConnection")
             ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
 
         services.AddDbContext<CartDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", CartDbContext.Schema)));
+            options.UseNpgsql(connectionString, x => x
+                .MigrationsHistoryTable("__EFMigrationsHistory", CartDbContext.Schema)
+                .CommandTimeout(15)));
 
         services.AddScoped<ICartRepository, CartRepository>();
         services.AddScoped<ICartService, CartService>();

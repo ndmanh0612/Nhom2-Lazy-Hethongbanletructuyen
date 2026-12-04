@@ -1,5 +1,8 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using PhoneStore.Modules.Identity.Infrastructure.Persistence;
 using PhoneStore.Modules.Catalog.Infrastructure.Persistence;
 using PhoneStore.Modules.Cart.Infrastructure.Persistence;
@@ -19,6 +22,9 @@ using PhoneStore.Modules.Inventory;
 using PhoneStore.Modules.Order;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Bảo mật: không lộ "Server: Kestrel" trong response.
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
 if (!builder.Environment.IsDevelopment()
     && builder.Configuration.GetValue<bool>("Authentication:AllowDevelopmentSigningKey"))
@@ -58,6 +64,12 @@ builder.Services.AddCartModule(builder.Configuration);
 builder.Services.AddOrderModule(builder.Configuration);
 builder.Services.AddInventoryModule(builder.Configuration);
 
+// Health Checks: /health/live (tiến trình sống) và /health/ready (kiểm tra PostgreSQL + MinIO).
+builder.Services.AddHttpClient("minio-health", c => c.Timeout = TimeSpan.FromSeconds(3));
+builder.Services.AddHealthChecks()
+    .AddCheck<PostgresHealthCheck>("postgres", tags: ["db", "ready"])
+    .AddCheck<MinioHealthCheck>("minio", tags: ["ready"]);
+
 // CORS
 // Cookie chỉ được chia sẻ với frontend có origin được cấu hình rõ ràng.
 var allowedOrigins = builder.Configuration
@@ -94,8 +106,11 @@ app.UseForwardedHeaders();
 // N2LHTBLTT-40: Seed dữ liệu tối thiểu cho môi trường local (idempotent).
 // N2LHTBLTT-41: Môi trường Production dùng cờ cấu hình để bật/tắt migration và seed,
 // vì migration cần chạy khi DB đã sẵn sàng (thường là job riêng trước khi restart API).
-var autoMigrate = app.Configuration.GetValue("Database:AutoMigrate", app.Environment.IsDevelopment());
-var autoSeed = app.Configuration.GetValue("Database:AutoSeed", app.Environment.IsDevelopment());
+var migrateOnly = args.Contains("--migrate-only");
+var autoMigrate = migrateOnly || app.Configuration.GetValue("Database:AutoMigrate", app.Environment.IsDevelopment());
+var autoSeed = !migrateOnly && app.Configuration.GetValue("Database:AutoSeed", app.Environment.IsDevelopment());
+// Dữ liệu mẫu phong phú (nhiều sản phẩm, ảnh, tồn kho) cho demo — mặc định tắt để test không bị ảnh hưởng.
+var autoSeedSample = !migrateOnly && app.Configuration.GetValue("Database:AutoSeedSample", false);
 
 if (autoMigrate)
 {
@@ -108,9 +123,32 @@ if (autoMigrate)
     await services.GetRequiredService<InventoryDbContext>().Database.MigrateAsync();
 }
 
+if (migrateOnly)
+{
+    app.Logger.LogInformation("Database migration completed (--migrate-only). Exiting.");
+    return;
+}
+
 if (autoSeed)
 {
     await DatabaseSeeder.SeedAsync(app.Services);
+}
+
+if (autoSeedSample)
+{
+    await SampleDataSeeder.SeedAsync(app.Services);
+}
+
+// Bảo mật: trên Production, khoá tài khoản mẫu còn dùng mật khẩu công khai (xem DefaultCredentialGuard).
+if (app.Environment.IsProduction())
+{
+    await DefaultCredentialGuard.EnforceAsync(app.Services, app.Configuration, app.Logger);
+}
+
+// Tài khoản khách công khai (guest@phonestore.vn) — chỉ khi DB đã được migrate/seed bởi app.
+if (autoSeed || autoMigrate)
+{
+    await GuestAccountSeeder.EnsureAsync(app.Services);
 }
 
 // N2LHTBLTT-41: Swagger bật theo cấu hình để dùng được trên môi trường demo/staging.
@@ -154,13 +192,41 @@ app.UseAuthorization();
 // N2LHTBLTT-38: Bảo vệ CSRF cho các endpoint dùng cookie để xác thực.
 app.UseMiddleware<CsrfProtectionMiddleware>();
 
-app.MapGet("/health", () => Results.Ok(new
+app.MapHealthChecks("/health/live", new HealthCheckOptions
 {
-    status = "Healthy",
-    timestamp = DateTimeOffset.UtcNow,
-    architecture = "Modular Monolith (.NET 10)",
-    modules = new[] { "Identity", "Catalog", "Cart", "Order", "Inventory" }
-}));
+    Predicate = _ => false
+}).AllowAnonymous();
+
+static Task WriteHealthResponseAsync(HttpContext ctx, HealthReport report)
+{
+    ctx.Response.ContentType = "application/json; charset=utf-8";
+    var payload = new
+    {
+        status = report.Status.ToString(),
+        timestamp = DateTimeOffset.UtcNow,
+        architecture = "Modular Monolith (.NET 10)",
+        modules = new[] { "Identity", "Catalog", "Cart", "Order", "Inventory" },
+        checks = report.Entries.Select(e => new
+        {
+            name = e.Key,
+            status = e.Value.Status.ToString(),
+            description = e.Value.Description
+        })
+    };
+    return ctx.Response.WriteAsJsonAsync(payload);
+}
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = r => r.Tags.Contains("ready"),
+    ResponseWriter = WriteHealthResponseAsync
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    Predicate = r => r.Tags.Contains("db"),
+    ResponseWriter = WriteHealthResponseAsync
+}).AllowAnonymous();
 
 app.MapControllers();
 
@@ -188,3 +254,48 @@ app.MapFallback(async context =>
 app.Run();
 
 public partial class Program { }
+
+file sealed class PostgresHealthCheck(IServiceScopeFactory scopeFactory) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var canConnect = await db.Database.CanConnectAsync(cancellationToken);
+            return canConnect
+                ? HealthCheckResult.Healthy("PostgreSQL OK")
+                : HealthCheckResult.Unhealthy("Không kết nối được PostgreSQL");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Lỗi kết nối PostgreSQL", ex);
+        }
+    }
+}
+
+file sealed class MinioHealthCheck(IOptions<MinioStorageOptions> options, IHttpClientFactory httpClientFactory) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        var minioOpts = options.Value;
+        if (string.IsNullOrWhiteSpace(minioOpts.Endpoint) || string.IsNullOrWhiteSpace(minioOpts.AccessKey))
+        {
+            return HealthCheckResult.Healthy("MinIO chưa cấu hình (bỏ qua)");
+        }
+
+        try
+        {
+            var client = httpClientFactory.CreateClient("minio-health");
+            using var res = await client.GetAsync($"{minioOpts.Endpoint.TrimEnd('/')}/minio/health/live", cancellationToken);
+            return res.IsSuccessStatusCode
+                ? HealthCheckResult.Healthy("MinIO OK")
+                : HealthCheckResult.Unhealthy($"MinIO HTTP {(int)res.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            return HealthCheckResult.Unhealthy("Lỗi kết nối MinIO", ex);
+        }
+    }
+}

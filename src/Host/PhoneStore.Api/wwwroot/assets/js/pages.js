@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    PhoneStore Storefront — Page views
    Mỗi hàm render trả về HTML string; app.js điều phối việc render + bind event.
    ========================================================================== */
@@ -107,45 +107,10 @@ const Pages = (() => {
                         <p>Các chức năng hỗ trợ mua sắm</p>
                     </div>
                     <div class="promo-grid">
-                        <a class="promo-tile" href="#/tra-gop"><b>💳 Trả góp 0%</b><span>Trả trước 0 đồng, duyệt online</span></a>
-                        <a class="promo-tile promo-tile--blue" href="#/khuyen-mai"><b>🎁 Mã giảm giá</b><span>Nhập mã ưu đãi tại bước thanh toán</span></a>
-                        <a class="promo-tile promo-tile--green" href="#/cua-hang"><b>📍 Cửa hàng gần bạn</b><span>40 chi nhánh trên toàn quốc</span></a>
+                        <a class="promo-tile" href="#/flash-sale"><b>⚡ Flash sale</b><span>Săn deal giá sốc mỗi ngày</span></a>
+                        <a class="promo-tile promo-tile--blue" href="#/yeu-thich"><b>♥ Yêu thích</b><span>Lưu các sản phẩm bạn quan tâm</span></a>
+                        <a class="promo-tile promo-tile--green" href="#/huong-dan"><b>📘 Hướng dẫn</b><span>Hướng dẫn đặt hàng và thanh toán</span></a>
                         <a class="promo-tile promo-tile--amber" href="#/tra-cuu-don-hang"><b>🚚 Theo dõi đơn</b><span>Tra cứu trạng thái vận chuyển</span></a>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:44px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Tin tức &amp; kinh nghiệm</h2>
-                        <p>Cập nhật mẹo chọn máy và tin công nghệ</p>
-                    </div>
-                    ${UI.mockBanner('Trang tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                    <div class="news-grid">
-                        ${Mock.newsArticles.map(article => `
-                            <a class="news-card" href="#/huong-dan">
-                                <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                                <b>${escapeHtml(article.title)}</b>
-                                <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                            </a>`).join('')}
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:52px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Câu hỏi thường gặp</h2>
-                        <p>Giải đáp nhanh cho khách hàng</p>
-                    </div>
-                    ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    <div class="faq-list">
-                        ${Mock.faqs.map(faq => `
-                            <details class="faq-item">
-                                <summary>${escapeHtml(faq.question)}</summary>
-                                <p>${escapeHtml(faq.answer)}</p>
-                            </details>`).join('')}
                     </div>
                 </div>
             </section>`);
@@ -311,43 +276,28 @@ const Pages = (() => {
         const variants = product.variants || [];
         const images = product.images || [];
 
-        let selectedVariant = variants.find(variant => variant.isActive) || variants[0] || null;
-
-        const variantButtons = variants.map(variant => `
-            <button class="option" data-variant="${variant.id}" data-price="${variant.price}" data-stock="${variant.stockQuantity}"
-                    data-sku="${escapeHtml(variant.sku)}" data-color="${escapeHtml(variant.color)}" data-capacity="${escapeHtml(variant.capacity)}">
-                ${escapeHtml(variant.color)} · ${escapeHtml(variant.capacity)}
-            </button>`).join('');
-
-        const imagesHtml = images.length
-            ? images.map((image, index) => `
-                <button class="${index === 0 ? 'is-active' : ''}" data-image="${escapeHtml(image.imageUrl)}">
-                    <img src="${escapeHtml(image.imageUrl)}" alt="${escapeHtml(product.name)}">
-                </button>`).join('')
-            : '';
+        // ----- SKU: nhóm theo phiên bản (dung lượng/cấu hình) → màu sắc -----
+        const activeVariants = variants.filter(variant => variant.isActive !== false);
+        const capacityOf = variant => variant.capacity || 'Tiêu chuẩn';
+        const capacities = [...new Set(activeVariants.map(capacityOf))]
+            .map(label => ({ label, minPrice: Math.min(...activeVariants.filter(v => capacityOf(v) === label).map(v => v.price)) }))
+            .sort((x, y) => x.minPrice - y.minPrice);
+        const pickDefault = list => list.find(v => v.stockQuantity > 0) || list[0] || null;
+        let selectedVariant = capacities.length
+            ? pickDefault(activeVariants.filter(v => capacityOf(v) === capacities[0].label))
+            : null;
 
         const mainImage = product.mainImageUrl || (images[0] && images[0].imageUrl) || '';
+        const galleryUrls = [...new Set([
+            ...images.map(image => image.imageUrl),
+            ...activeVariants.map(variant => variant.imageUrl).filter(Boolean)
+        ])];
+        const imagesHtml = galleryUrls.map((url, index) => `
+                <button class="${index === 0 ? 'is-active' : ''}" data-image="${escapeHtml(url)}">
+                    <img src="${escapeHtml(url)}" alt="${escapeHtml(product.name)}" loading="lazy">
+                </button>`).join('');
 
         const specs = parseSpecifications(product.specificationsJson);
-
-        const installmentRows = Mock.installmentPlan(selectedVariant ? selectedVariant.price : product.minPrice).map(plan => `
-            <tr>
-                <td>${escapeHtml(plan.bank)}</td>
-                <td>${plan.months} tháng · ${plan.rate}%</td>
-                <td><b>${formatCurrency(plan.monthlyAmount)}</b>/tháng</td>
-                <td>${escapeHtml(plan.note)}</td>
-            </tr>`).join('');
-
-        const reviews = Mock.reviews.map(review => `
-            <div class="order-item-row" style="align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)">
-                <div style="flex:1">
-                    <b>${escapeHtml(review.author)}</b>
-                    <span style="margin-left:8px;color:var(--amber);font-size:12px">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</span>
-                    <span style="display:block;color:var(--ink-soft);font-size:12px">${escapeHtml(review.date)} · ${escapeHtml(review.variant)}</span>
-                    <p style="margin:6px 0 0;font-size:13.5px"><b>${escapeHtml(review.title)}</b> — ${escapeHtml(review.body)}</p>
-                </div>
-                <span class="badge badge--muted">👍 ${review.likes}</span>
-            </div>`).join('');
 
         UI.render(`
             ${UI.breadcrumb([
@@ -362,38 +312,46 @@ const Pages = (() => {
                         <div class="detail__main-image" id="main-image">
                             ${mainImage
                                 ? `<img src="${escapeHtml(mainImage)}" alt="${escapeHtml(product.name)}" style="max-height:100%;object-fit:contain">`
-                                : `<div class="product-card__thumb" style="font-size:64px">${escapeHtml((product.name || '?').charAt(0).toUpperCase())}</div>`}
+                                : UI.placeholderThumb(product, true)}
                         </div>
                         <div class="detail__thumbs">${imagesHtml}</div>
                     </div>
 
                     <div>
-                        <h1 class="detail__title">${escapeHtml(product.name)}</h1>
+                        <h1 class="detail__title" id="detail-title">${escapeHtml(product.name)}</h1>
                         <div class="detail__sub">
                             Thương hiệu: <b>${escapeHtml(product.brandName || '')}</b> ·
                             Danh mục: <b>${escapeHtml(product.categoryName || '')}</b> ·
-                            Mã sản phẩm: <span id="sku-label">${selectedVariant ? escapeHtml(selectedVariant.sku) : '—'}</span>
+                            SKU: <span id="sku-label">${selectedVariant ? escapeHtml(selectedVariant.sku) : '—'}</span>
                         </div>
 
-                        <div class="detail__price-box">
-                            <div class="detail__price" id="detail-price">${formatCurrency(selectedVariant ? selectedVariant.price : product.minPrice)}</div>
-                            <div class="detail__save" id="detail-stock">${selectedVariant ? (selectedVariant.stockQuantity > 0 ? `Còn ${selectedVariant.stockQuantity} sản phẩm` : 'Tạm hết hàng') : ''}</div>
-                        </div>
+                        <div class="sku-price" id="sku-price"></div>
+
+                        ${capacities.length > 1 || (capacities[0] && capacities[0].label !== 'Tiêu chuẩn') ? `
+                        <div class="detail__row">
+                            <h4>Phiên bản</h4>
+                            <div class="sku-caps" id="sku-caps">
+                                ${capacities.map(cap => `
+                                    <button type="button" class="sku-cap" data-cap="${escapeHtml(cap.label)}">
+                                        <strong>${escapeHtml(cap.label)}</strong>
+                                        <span>${formatCurrency(cap.minPrice)}</span>
+                                    </button>`).join('')}
+                            </div>
+                        </div>` : ''}
 
                         <div class="detail__row">
-                            <h4>Màu sắc & dung lượng</h4>
-                            <div class="option-list" id="variant-options">${variantButtons}</div>
-                        </div>
-
-                        <div class="detail__promo">
-                            🎁 <b>Ưu đãi đang có:</b> Giảm ngay 500.000đ cho đơn từ 5 triệu (mã <b>PHONE500</b>) · Trả góp 0% hạn 12 tháng.
+                            <h4>Màu sắc</h4>
+                            <div class="sku-colors" id="sku-colors"></div>
                         </div>
 
                         <div class="detail__actions">
-                            <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
-                            <button class="btn btn--outline" id="btn-buy-now" ${selectedVariant ? '' : 'disabled'}>Mua ngay</button>
-                            <button class="btn btn--ghost" id="btn-wishlist">♡ Yêu thích</button>
-                            <button class="btn btn--ghost" id="btn-compare">⇄ So sánh</button>
+                            <div class="detail__cta">
+                                <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
+                                <button class="btn btn--outline" id="btn-buy-now" ${selectedVariant ? '' : 'disabled'}>Mua ngay</button>
+                            </div>
+                            <div class="detail__aux">
+                                <button class="btn btn--ghost" id="btn-wishlist">♡ Yêu thích</button>
+                            </div>
                         </div>
 
                         <div class="detail__row" style="margin-top:20px">
@@ -417,46 +375,74 @@ const Pages = (() => {
                             </tbody>
                         </table>` : ''}
 
-                    <h3>Trả góp không tốn phí</h3>
-                    ${UI.mockBanner('Dữ liệu trả góp được mô phỏng, backend chưa có endpoint hỗ trợ.')}
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Trả hàng tháng</th><th>Ghi chú</th></tr></thead>
-                        <tbody>${installmentRows}</tbody>
-                    </table>
-
                     <h3>Đánh giá sản phẩm</h3>
-                    ${UI.mockBanner('Đánh giá và bình luận chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    ${reviews}
-
-                    <h3>Lịch sử giá</h3>
-                    ${UI.mockBanner('Lịch sử giá được mô phỏng từ giá hiện tại.')}
-                    <table class="spec-table">
-                        <tbody>
-                            ${Mock.priceHistory(product).map(row => `
-                                <tr><td>${escapeHtml(row.period)}</td><td><b>${formatCurrency(row.price)}</b></td><td>${escapeHtml(row.note)}</td></tr>`).join('')}
-                        </tbody>
-                    </table>
+                    <div id="reviews-box"><p class="field__hint">Đang tải đánh giá…</p></div>
                 </div>
             </div>`);
 
-        // Variant selection
-        document.querySelectorAll('[data-variant]').forEach(node => node.addEventListener('click', () => {
-            document.querySelectorAll('[data-variant]').forEach(item => item.classList.remove('is-active'));
-            node.classList.add('is-active');
-            selectedVariant = {
-                id: Number(node.dataset.variant),
-                sku: node.dataset.sku,
-                color: node.dataset.color,
-                capacity: node.dataset.capacity,
-                price: Number(node.dataset.price),
-                stockQuantity: Number(node.dataset.stock)
-            };
-            document.getElementById('detail-price').textContent = formatCurrency(selectedVariant.price);
-            document.getElementById('detail-stock').textContent = selectedVariant.stockQuantity > 0
-                ? `Còn ${selectedVariant.stockQuantity} sản phẩm`
-                : 'Tạm hết hàng';
-            document.getElementById('sku-label').textContent = selectedVariant.sku;
+        // ----- Chọn phiên bản / màu sắc -----
+        const showImage = url => {
+            if (!url) return;
+            document.getElementById('main-image').innerHTML =
+                `<img src="${escapeHtml(url)}" alt="${escapeHtml(product.name)}" style="max-height:100%;object-fit:contain">`;
+            document.querySelectorAll('[data-image]').forEach(item => item.classList.toggle('is-active', item.dataset.image === url));
+        };
+
+        const renderSku = changeImage => {
+            if (!selectedVariant) {
+                document.getElementById('sku-colors').innerHTML = '<p style="color:var(--ink-soft)">Sản phẩm chưa có phiên bản để bán.</p>';
+                return;
+            }
+            const cap = capacityOf(selectedVariant);
+            document.querySelectorAll('[data-cap]').forEach(btn => btn.classList.toggle('is-active', btn.dataset.cap === cap));
+
+            const colorVariants = activeVariants.filter(v => capacityOf(v) === cap);
+            document.getElementById('sku-colors').innerHTML = colorVariants.map(v => `
+                <button type="button" class="sku-color${v.id === selectedVariant.id ? ' is-active' : ''}${v.stockQuantity > 0 ? '' : ' is-out'}" data-variant="${v.id}">
+                    <img src="${escapeHtml(v.imageUrl || mainImage)}" alt="${escapeHtml(v.color)}" loading="lazy">
+                    <span>
+                        <strong>${escapeHtml(v.color || 'Mặc định')}</strong>
+                        <small>${v.stockQuantity > 0 ? formatCurrency(v.price) : 'Tạm hết hàng'}</small>
+                    </span>
+                </button>`).join('');
+            document.querySelectorAll('#sku-colors [data-variant]').forEach(node => node.addEventListener('click', () => {
+                selectedVariant = activeVariants.find(v => v.id === Number(node.dataset.variant));
+                renderSku(true);
+            }));
+
+            const v = selectedVariant;
+            const discount = v.originalPrice && v.originalPrice > v.price ? Math.round((1 - v.price / v.originalPrice) * 100) : 0;
+            document.getElementById('sku-price').innerHTML = `
+                <div class="sku-price__main">
+                    <div class="sku-price__now">${formatCurrency(v.price)}</div>
+                    ${discount ? `<div class="sku-price__old"><del>${formatCurrency(v.originalPrice)}</del><span class="sku-price__badge">-${discount}%</span></div>` : ''}
+                </div>
+                <div class="sku-price__or">Hoặc</div>
+                <div class="sku-price__inst">
+                    <div><b>${formatCurrency(Math.round(v.price / 12 / 100) * 100)}</b> /tháng</div>
+                    <small>12 tháng, lãi suất 0%</small>
+                </div>
+                <div class="sku-price__stock${v.stockQuantity > 0 ? '' : ' is-out'}">
+                    ${v.stockQuantity > 0 ? `✔ Còn hàng (${v.stockQuantity} sản phẩm)` : '✖ Tạm hết hàng'}
+                </div>`;
+
+            const suffix = cap !== 'Tiêu chuẩn' && !product.name.includes(cap) ? ` ${cap}` : '';
+            const colorSuffix = v.color && v.color !== 'Mặc định' ? ` - ${v.color}` : '';
+            document.getElementById('detail-title').textContent = `${product.name}${suffix}${colorSuffix}`;
+            document.getElementById('sku-label').textContent = v.sku;
+            const outOfStock = v.stockQuantity <= 0;
+            document.getElementById('btn-add-cart').disabled = outOfStock;
+            document.getElementById('btn-buy-now').disabled = outOfStock;
+            if (changeImage) showImage(v.imageUrl);
+        };
+
+        document.querySelectorAll('[data-cap]').forEach(btn => btn.addEventListener('click', () => {
+            const list = activeVariants.filter(v => capacityOf(v) === btn.dataset.cap);
+            selectedVariant = list.find(v => v.color === (selectedVariant && selectedVariant.color) && v.stockQuantity > 0)
+                || pickDefault(list);
+            renderSku(true);
         }));
+        renderSku(true);
 
         // Image gallery
         document.querySelectorAll('[data-image]').forEach(node => node.addEventListener('click', () => {
@@ -473,14 +459,84 @@ const Pages = (() => {
                 window.location.hash = '#/thanh-toan';
             }
         });
+        loadReviews(product.id);
         document.getElementById('btn-wishlist').addEventListener('click', () => {
             const list = Mock.toggleWishlist(product.id);
+            App.pushWishlist(product.id, list.includes(product.id));
             UI.toast(list.includes(product.id) ? 'Đã thêm vào danh sách yêu thích.' : 'Đã bỏ khỏi danh sách yêu thích.', 'success');
         });
-        document.getElementById('btn-compare').addEventListener('click', () => {
-            const compared = App.compareProducts(product);
-            window.location.hash = `#/so-sanh?ids=${compared.join(',')}`;
+    }
+
+    /** Tải và hiển thị đánh giá thật từ API, kèm form gửi đánh giá cho người đã đăng nhập. */
+    async function loadReviews(productId) {
+        const box = document.getElementById('reviews-box');
+        if (!box) return;
+        let data;
+        try {
+            data = await Api.engagement.getReviews(productId);
+        } catch (error) {
+            box.innerHTML = `<p class="field__hint">${escapeHtml(error.message || 'Không tải được đánh giá.')}</p>`;
+            return;
+        }
+
+        const me = Api.getUser();
+        const mine = me ? data.items.find(r => r.userId === me.id) : null;
+        const list = data.items.map(review => `
+            <div class="order-item-row" style="align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)">
+                <div style="flex:1">
+                    <b>${escapeHtml(review.reviewerName)}</b>
+                    <span style="margin-left:8px;color:var(--amber);font-size:12px">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</span>
+                    <span style="display:block;color:var(--ink-soft);font-size:12px">${new Date(review.createdAt).toLocaleDateString('vi-VN')}</span>
+                    ${review.comment ? `<p style="margin:6px 0 0;font-size:13.5px">${escapeHtml(review.comment)}</p>` : ''}
+                </div>
+            </div>`).join('');
+
+        const form = Api.isAuthenticated() ? `
+            <form id="review-form" class="form" style="margin-top:14px">
+                <label class="field"><span class="field__label">Số sao</span>
+                    <select name="rating">${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${mine && mine.rating === n ? 'selected' : ''}>${n} sao</option>`).join('')}</select>
+                </label>
+                <label class="field"><span class="field__label">Nhận xét</span>
+                    <textarea name="comment" rows="3" maxlength="1000" placeholder="Chia sẻ trải nghiệm của bạn">${mine ? escapeHtml(mine.comment) : ''}</textarea>
+                </label>
+                <div class="form__error" id="review-error" hidden></div>
+                <button class="btn btn--primary" type="submit">${mine ? 'Cập nhật đánh giá' : 'Gửi đánh giá'}</button>
+                ${mine ? '<button class="btn btn--ghost" type="button" id="review-delete">Xoá đánh giá</button>' : ''}
+            </form>`
+            : '<p class="field__hint" style="margin-top:12px"><a href="#/dang-nhap">Đăng nhập</a> để gửi đánh giá.</p>';
+
+        box.innerHTML = `
+            <p><b>${data.count ? data.averageRating.toFixed(1) + ' / 5' : 'Chưa có đánh giá'}</b>
+               ${data.count ? `<span class="field__hint"> · ${data.count} đánh giá</span>` : ''}</p>
+            ${list}${form}`;
+
+        const reviewForm = document.getElementById('review-form');
+        if (!reviewForm) return;
+        const errorBox = document.getElementById('review-error');
+        reviewForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            errorBox.hidden = true;
+            try {
+                await Api.engagement.saveReview(productId, Number(reviewForm.rating.value), reviewForm.comment.value);
+                UI.toast('Đã lưu đánh giá.', 'success');
+                loadReviews(productId);
+            } catch (error) {
+                errorBox.hidden = false;
+                errorBox.textContent = formatAuthError(error);
+            }
         });
+        const del = document.getElementById('review-delete');
+        if (del) {
+            del.addEventListener('click', async () => {
+                try {
+                    await Api.engagement.deleteReview(productId);
+                    UI.toast('Đã xoá đánh giá.', 'success');
+                    loadReviews(productId);
+                } catch (error) {
+                    UI.toast(error.message, 'error');
+                }
+            });
+        }
     }
 
     function parseSpecifications(json) {
@@ -683,11 +739,6 @@ const Pages = (() => {
                                 <label class="field">
                                     <span class="field__label">Ghi chú cho đơn hàng</span>
                                     <textarea name="note" rows="2" placeholder="Ví dụ: gọi trước khi giao"></textarea>
-                                </label>
-                                <label class="field">
-                                    <span class="field__label">Mã ưu đãi</span>
-                                    <input name="discountCode" placeholder="PHONE500">
-                                    ${UI.mockBanner('Mã ưu đãi chưa được backend xử lý, hiện chỉ mang tính minh hoạ.')}
                                 </label>
                                 <div class="form__error" id="checkout-error" hidden></div>
                                 <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng (COD)</button>
@@ -902,7 +953,6 @@ const Pages = (() => {
 
                 <div class="order-card">
                     <h3 style="font-size:16px;margin:0 0 8px">Theo dõi vận chuyển</h3>
-                    ${UI.mockBanner('Chưa có endpoint tra cứu vận chuyển từ đơn vị vận chuyển.')}
                     <p style="font-size:13.5px;color:var(--ink-soft);margin:0">
                         Đơn vị vận chuyển: <b>${escapeHtml(order.carrier || 'Chưa cập nhật')}</b> ·
                         Mã vận đơn: <b>${escapeHtml(order.trackingNumber || 'Chưa cập nhật')}</b>
@@ -936,6 +986,7 @@ const Pages = (() => {
                     <button data-tab="addresses">Địa chỉ nhận hàng</button>
                     <button data-tab="password">Đổi mật khẩu</button>
                     ${Api.isStaff() ? '<button data-tab="staff">Quản trị</button>' : ''}
+                    <button type="button" class="tabs__logout" data-logout>Đăng xuất</button>
                 </div>
 
                 <div id="tab-profile" class="tab-panel">
@@ -1089,7 +1140,6 @@ const Pages = (() => {
                     <div class="admin-stat"><b>${(lowStock || []).length}</b><span>SKU tồn kho thấp</span></div>
                     <div class="admin-stat"><b>${codItems.length}</b><span>Đơn COD đã thu (gần nhất)</span></div>
                     <div class="admin-stat"><b>${formatCurrency(codTotal)}</b><span>Tiền COD đã thu</span></div>
-                    <div class="admin-stat"><b>${Mock.stores.length}</b><span>Cửa hàng trên hệ thống</span></div>
                 </div>
                 <h4 style="font-size:15px">Đơn hàng COD đã thu tiền</h4>
                 ${codItems.length ? `
@@ -1123,6 +1173,10 @@ const Pages = (() => {
     /* ================= AUTH PAGES ================= */
 
     function login() {
+        if (Api.isAuthenticated()) {
+            window.location.hash = '#/tai-khoan';
+            return;
+        }
         UI.render(`
             <div class="container">
                 <div class="auth-card">
@@ -1136,17 +1190,16 @@ const Pages = (() => {
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
                     </form>
                     <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
-                        <p class="field__hint" style="margin:0 0 8px">Tài khoản demo (mật khẩu: Customer@123 / Staff@123 / Admin@123)</p>
+                        <p class="field__hint" style="margin:0 0 8px">Tài khoản khách (ai cũng đăng nhập được)</p>
                         <div class="demo-accounts">
-                            <button class="demo-account" type="button" data-demo-email="customer@phonestore.vn" data-demo-password="Customer@123"><strong>Khách</strong><span>customer@phonestore.vn</span></button>
-                            <button class="demo-account" type="button" data-demo-email="staff@phonestore.vn" data-demo-password="Staff@123"><strong>Nhân viên</strong><span>staff@phonestore.vn</span></button>
-                            <button class="demo-account" type="button" data-demo-email="admin@phonestore.vn" data-demo-password="Admin@123"><strong>Quản trị</strong><span>admin@phonestore.vn</span></button>
+                            <button class="demo-account" type="button" data-demo-email="guest@phonestore.vn" data-demo-password="Guest@123"><strong>Khách</strong><span>guest@phonestore.vn</span></button>
                         </div>
                     </div>
                 </div>
             </div>`);
 
         bindDemoButtons(document.getElementById('login-form'));
+        addPasswordToggles(document.getElementById('login-form'));
 
         document.getElementById('login-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -1157,12 +1210,40 @@ const Pages = (() => {
             try {
                 await Api.auth.login(form.email.value.trim(), form.password.value);
                 UI.toast('Đăng nhập thành công.', 'success');
-                window.location.hash = '#/';
+                window.location.hash = App.afterLoginHash();
             } catch (error) {
                 errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                errorBox.textContent = formatAuthError(error);
                 button.disabled = false;
             }
+        });
+    }
+
+    /** Gộp thông báo lỗi tổng và lỗi từng trường (nếu server trả fieldErrors). */
+    function formatAuthError(error) {
+        const fields = error && error.fieldErrors ? Object.values(error.fieldErrors).flat() : [];
+        return fields.length ? `${error.message} ${fields.join(' ')}` : (error.message || 'Đã có lỗi xảy ra.');
+    }
+
+    /** Thêm nút hiện/ẩn mật khẩu cho mọi ô password trong form. */
+    function addPasswordToggles(form) {
+        form.querySelectorAll('input[type="password"]').forEach(input => {
+            const wrap = document.createElement('div');
+            wrap.className = 'password-wrap';
+            input.replaceWith(wrap);
+            wrap.appendChild(input);
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'password-toggle';
+            toggle.textContent = 'Hiện';
+            toggle.setAttribute('aria-label', 'Hiện mật khẩu');
+            toggle.addEventListener('click', () => {
+                const show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                toggle.textContent = show ? 'Ẩn' : 'Hiện';
+                toggle.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+            });
+            wrap.appendChild(toggle);
         });
     }
 
@@ -1176,6 +1257,10 @@ const Pages = (() => {
     }
 
     function register() {
+        if (Api.isAuthenticated()) {
+            window.location.hash = '#/tai-khoan';
+            return;
+        }
         UI.render(`
             <div class="container">
                 <div class="auth-card">
@@ -1197,6 +1282,8 @@ const Pages = (() => {
                 </div>
             </div>`);
 
+        addPasswordToggles(document.getElementById('register-form'));
+
         document.getElementById('register-form').addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
@@ -1211,10 +1298,10 @@ const Pages = (() => {
                     phone: form.phone.value.trim() || null
                 });
                 UI.toast('Đăng ký tài khoản thành công.', 'success');
-                window.location.hash = '#/';
+                window.location.hash = App.afterLoginHash();
             } catch (error) {
                 errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                errorBox.textContent = formatAuthError(error);
                 button.disabled = false;
             }
         });
@@ -1232,7 +1319,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Flash sale', href: '#/flash-sale' }])}
             <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Chương trình flash sale chưa có endpoint và bảng dữ liệu riêng trên backend, sản phẩm bên dưới là dữ liệu mô phỏng.')}
                 <div class="flash-sale" style="box-shadow:none;border:1px solid var(--line);margin-bottom:22px">
                     <div class="flash-sale__head">
                         <h3 class="flash-sale__title">⚡ ${escapeHtml(sale.title)}</h3>
@@ -1254,173 +1340,6 @@ const Pages = (() => {
             </div>`);
 
         UI.bindCountdown(document.querySelector('.container'), endTime);
-    }
-
-    /* ================= NEWS (MOCK) ================= */
-
-    async function newsPage() {
-        UI.loading('Đang tải tin tức...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tin tức', href: '#/tin-tuc' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Tin tức &amp; kinh nghiệm</h2><p>${Mock.newsArticles.length} bài viết</p></div>
-                <div class="news-grid">
-                    ${Mock.newsArticles.map(article => `
-                        <a class="news-card" href="#/huong-dan">
-                            <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                            <b>${escapeHtml(article.title)}</b>
-                            <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                        </a>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= FAQ (MOCK) ================= */
-
-    async function faqPage() {
-        UI.loading('Đang tải câu hỏi thường gặp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Câu hỏi thường gặp', href: '#/cau-hoi' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Câu hỏi thường gặp</h2><p>${Mock.faqs.length} câu hỏi</p></div>
-                <div class="faq-list">
-                    ${Mock.faqs.map(faq => `
-                        <details class="faq-item">
-                            <summary>${escapeHtml(faq.question)}</summary>
-                            <p>${escapeHtml(faq.answer)}</p>
-                        </details>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= STATIC / MOCK PAGES ================= */
-
-    async function promotionsPage() {
-        UI.loading('Đang tải khuyến mãi...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Khuyến mãi', href: '#/khuyen-mai' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Chương trình khuyến mãi chưa có endpoint và bảng dữ liệu riêng trên backend.')}
-                <div class="section__head"><h2>Khuyến mãi đang chạy</h2><p>${Mock.promotions.length} chương trình</p></div>
-                <div class="promo-grid">
-                    ${Mock.promotions.map(promotion => `
-                        <div class="promo-tile">
-                            <b>${escapeHtml(promotion.title)}</b>
-                            <span>${escapeHtml(promotion.subtitle)}</span>
-                            <div style="margin-top:10px;font-size:12px;color:var(--brand);font-weight:700">Mã: ${escapeHtml(promotion.code)}</div>
-                        </div>`).join('')}
-                </div>
-
-                <div class="info-page" style="margin-top:20px">
-                    <h2>Cách áp dụng mã ưu đãi</h2>
-                    <ul>
-                        <li>Nhập mã tại bước thanh toán, sau khi chọn địa chỉ nhận hàng.</li>
-                        <li>Mỗi đơn hàng chỉ áp dụng được một mã ưu đãi tại một thời điểm.</li>
-                        <li>Mã không áp dụng cùng chương trình giảm giá khác trừ khi có thông báo riêng.</li>
-                    </ul>
-                </div>
-            </div>`);
-    }
-
-    async function installmentPage() {
-        UI.loading('Đang tải thông tin trả góp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Trả góp', href: '#/tra-gop' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính toán trả góp chưa có endpoint, số liệu minh hoạ theo mức giá trung bình.')}
-                <div class="section__head"><h2>Trả góp không tốn phí</h2><p>Duyệt online trong 5 phút</p></div>
-                <div class="info-page">
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Lãi suất</th><th>Ghi chú</th></tr></thead>
-                        <tbody>
-                            ${Mock.installments.map(plan => `
-                                <tr>
-                                    <td><b>${escapeHtml(plan.bank)}</b></td>
-                                    <td>${plan.months} tháng</td>
-                                    <td>${plan.rate}%</td>
-                                    <td>${escapeHtml(plan.note)}</td>
-                                </tr>`).join('')}
-                        </tbody>
-                    </table>
-                    <h3>Ví dụ thanh toán</h3>
-                    <p>Sản phẩm giá 23.000.000đ trả góp 12 tháng 0% → mỗi tháng trả khoảng <b>1.916.667đ</b>.</p>
-                </div>
-            </div>`);
-    }
-
-    async function storesPage() {
-        UI.loading('Đang tải hệ thống cửa hàng...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Cửa hàng', href: '#/cua-hang' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách cửa hàng chưa được lưu trong database, đang hiển thị dữ liệu mô phỏng.')}
-                <div class="section__head"><h2>Hệ thống cửa hàng</h2><p>${Mock.stores.length} điểm bán</p></div>
-                <div class="store-grid">
-                    ${Mock.stores.map(store => `
-                        <div class="store-card">
-                            <b>${escapeHtml(store.name)}</b>
-                            <span>${escapeHtml(store.address)}</span>
-                            <span>☎ ${escapeHtml(store.phone)}</span>
-                            <span>🕘 ${escapeHtml(store.hours)} · ${escapeHtml(store.type)}</span>
-                        </div>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    async function comparePage(params) {
-        UI.loading('Đang so sánh sản phẩm...');
-
-        const ids = (params.get('ids') || '').split(',').filter(Boolean).map(Number);
-        const products = await Promise.all(ids.map(id => Api.catalog.product(id).catch(() => null)));
-        const validProducts = products.filter(Boolean);
-
-        const comparison = Mock.compare(validProducts.map(product => ({
-            brandName: product.brandName,
-            categoryName: product.categoryName,
-            minPrice: product.minPrice,
-            variants: product.variants || [],
-            totalStock: (product.variants || []).reduce((sum, variant) => sum + (variant.stockQuantity || 0), 0)
-        })));
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh', href: '#/so-sanh' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính năng so sánh chưa có endpoint riêng, dữ liệu lấy từ API danh mục.')}
-                <div class="section__head"><h2>So sánh sản phẩm</h2><p>${validProducts.length} sản phẩm</p></div>
-                <div class="info-page" style="overflow-x:auto">
-                    <table class="spec-table" style="min-width:520px">
-                        <thead>
-                            <tr>
-                                <th>Tiêu chí</th>
-                                ${validProducts.map(product => `<th>${escapeHtml(product.name)}</th>`).join('')}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${comparison.rows.map(row => `
-                                <tr>
-                                    <td>${escapeHtml(row.label)}</td>
-                                    ${row.values.map(value => `<td>${escapeHtml(value)}</td>`).join('')}
-                                </tr>`).join('')}
-                            <tr>
-                                <td>Hành động</td>
-                                ${validProducts.map(product => `<td><a class="btn btn--primary btn--sm" href="#/san-pham/${product.id}">Mua ngay</a></td>`).join('')}
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>`);
     }
 
     async function policyPage(params) {
@@ -1455,7 +1374,6 @@ const Pages = (() => {
                 <div class="info-page" style="max-width:640px;margin:0 auto">
                     <h2>Tra cứu đơn hàng</h2>
                     <p>Nhập mã đơn hàng (ví dụ <code>20261104ABC123</code>) để xem trạng thái.</p>
-                    ${UI.mockBanner('Tra cứu bằng mã đơn chưa có endpoint; khách đã đăng nhập dùng được mục "Đơn hàng của tôi".')}
                     <form class="form" id="lookup-form" style="margin-top:14px">
                         <label class="field"><span class="field__label">Mã đơn hàng</span><input name="orderNumber" required placeholder="20261104ABC123"></label>
                         <button class="btn btn--primary" type="submit">Tra cứu</button>
@@ -1492,7 +1410,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Yêu thích', href: '#/yeu-thich' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách yêu thích được lưu cục bộ trên trình duyệt, chưa đồng bộ tài khoản.')}
                 <div class="section__head"><h2>Sản phẩm yêu thích</h2><p>${validProducts.length} sản phẩm</p></div>
                 ${UI.productGrid(validProducts)}
             </div>`);
@@ -1509,16 +1426,10 @@ const Pages = (() => {
         account,
         login,
         register,
-        promotionsPage,
-        installmentPage,
-        storesPage,
-        comparePage,
         policyPage,
         orderLookup,
         wishlistPage,
         flashSalePage,
-        newsPage,
-        faqPage,
         simpleInfoPage,
         addToCart
     };
