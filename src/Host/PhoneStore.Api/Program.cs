@@ -67,7 +67,7 @@ builder.Services.AddInventoryModule(builder.Configuration);
 // Health Checks: /health/live (tiến trình sống) và /health/ready (kiểm tra PostgreSQL + MinIO).
 builder.Services.AddHttpClient("minio-health", c => c.Timeout = TimeSpan.FromSeconds(3));
 builder.Services.AddHealthChecks()
-    .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"])
+    .AddCheck<PostgresHealthCheck>("postgres", tags: ["db", "ready"])
     .AddCheck<MinioHealthCheck>("minio", tags: ["ready"]);
 
 // CORS
@@ -224,7 +224,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
-    Predicate = r => r.Tags.Contains("ready"),
+    Predicate = r => r.Tags.Contains("db"),
     ResponseWriter = WriteHealthResponseAsync
 }).AllowAnonymous();
 
