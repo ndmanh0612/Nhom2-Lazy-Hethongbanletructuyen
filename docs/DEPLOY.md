@@ -249,6 +249,29 @@ chỉ dùng để demo.
 nginx giữ nguyên header `X-Forwarded-Proto: https` do cloudflared gửi, nên API nhận đúng scheme
 HTTPS và đặt cookie đăng nhập/CSRF với cờ `Secure`.
 
+---
+
+## 11. Sao lưu & Khôi phục (Backup & Restore)
+
+Script `docker/backup.sh` sao lưu PostgreSQL (`pg_dump -Fc`) và thư mục ảnh MinIO, tự động xoá các bản cũ hơn 7 ngày.
+
+```bash
+chmod +x docker/backup.sh
+# Chạy thử ngay:
+./docker/backup.sh
+
+# Cài cron chạy hằng đêm lúc 02:00 sáng:
+(crontab -l 2>/dev/null; echo "0 2 * * * /opt/phonestore/docker/backup.sh >> /var/log/phonestore-backup.log 2>&1") | crontab -
+```
+
+Khôi phục kiểm chứng vào database tạm:
+
+```bash
+docker exec -i phonestore-postgres createdb -U postgres phonestore_restore
+docker exec -i phonestore-postgres pg_restore -U postgres -d phonestore_restore < /var/backups/phonestore/db/db-<timestamp>.dump
+docker exec -i phonestore-postgres psql -U postgres -d phonestore_restore -c 'SELECT count(*) FROM ordering.orders;'
+```
+
 | Triệu chứng | Cách xử lý |
 |---|---|
 | `ERR_TOO_MANY_REDIRECTS` | Đổi `NGINX_CONF=nginx.conf` rồi `up -d` lại |
