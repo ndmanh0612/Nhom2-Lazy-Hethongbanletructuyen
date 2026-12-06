@@ -157,9 +157,13 @@ public class FlashSaleTests : IAsyncLifetime
         var order = await CheckoutAsync(customer, variantId);
         (await GetSoldAsync(customer, itemId)).Should().Be(1);
 
-        var (status, _) = await SendAsync(customer, HttpMethod.Post, $"/api/v1/orders/{order.GetProperty("id").GetInt64()}/cancel",
+        var orderId = order.GetProperty("id").GetInt64();
+        var (status, _) = await SendAsync(customer, HttpMethod.Post, $"/api/v1/orders/{orderId}/cancel",
             new { reason = "Kiểm thử hoàn suất flash sale." });
         status.Should().Be(HttpStatusCode.OK);
+
+        // OrderCancelled đi qua Outbox: suất flash sale được hoàn bất đồng bộ bởi OutboxWorker.
+        await OutboxTestHelper.WaitForOrderAsync(_factory, orderId);
 
         (await GetSoldAsync(customer, itemId)).Should().Be(0);
     }
