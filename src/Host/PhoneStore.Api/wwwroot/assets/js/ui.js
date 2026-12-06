@@ -91,8 +91,8 @@ const UI = (() => {
             </div>`;
     }
 
-    function mockBanner(text = 'Tính năng này đang được dựng mockup, chưa có endpoint tương ứng trên backend.') {
-        return `<div class="mock-banner"><span>⚠️</span><span><b>Mockup:</b> ${escapeHtml(text)}</span></div>`;
+    function mockBanner() {
+        return '';
     }
 
     function statusChip(status) {
