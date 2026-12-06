@@ -181,29 +181,29 @@ const Mock = (() => {
     const banners = [
         {
             id: 1,
-            eyebrow: 'Ưu đãi tháng 11',
-            title: 'Giảm tới 1 triệu cho đơn điện thoại',
-            description: 'Áp dụng từ 05/11 đến 30/11/2026, dùng mã PHONE500 tại bước thanh toán.',
-            cta: 'Xem ưu đãi',
-            href: '#/khuyen-mai',
+            eyebrow: 'Flash sale mỗi ngày',
+            title: 'Săn deal công nghệ giảm giá sốc',
+            description: 'Số lượng có hạn mỗi khung giờ — đặt hàng nhanh kẻo lỡ.',
+            cta: 'Xem Flash sale',
+            href: '#/flash-sale',
             theme: 'banner--red'
         },
         {
             id: 2,
-            eyebrow: 'Trả góp 0%',
-            title: 'Trả góp 0% hạn đến 24 tháng',
-            description: 'Thủ tục online, duyệt tại chỗ trong 5 phút, không cần thẻ tín dụng.',
-            cta: 'Tính kỳ hạn',
-            href: '#/tra-gop',
+            eyebrow: 'Sản phẩm chính hãng',
+            title: 'Điện thoại, Laptop, Phụ kiện giá tốt',
+            description: 'Bảo hành chính hãng 12 tháng, đổi trả trong 30 ngày, thanh toán COD.',
+            cta: 'Mua sắm ngay',
+            href: '#/san-pham',
             theme: 'banner--dark'
         },
         {
             id: 3,
             eyebrow: 'Giao nhanh 2H',
             title: 'Giao hàng nhanh trong 2 giờ nội thành',
-            description: 'Áp dụng tại Hà Nội và TP. Hồ Chí Minh, miễn phí vận chuyển từ 500K.',
-            cta: 'Tìm cửa hàng',
-            href: '#/cua-hang',
+            description: 'Miễn phí vận chuyển cho đơn từ 500K, dễ dàng theo dõi trạng thái đơn hàng.',
+            cta: 'Tra cứu đơn',
+            href: '#/tra-cuu-don-hang',
             theme: 'banner--blue'
         }
     ];

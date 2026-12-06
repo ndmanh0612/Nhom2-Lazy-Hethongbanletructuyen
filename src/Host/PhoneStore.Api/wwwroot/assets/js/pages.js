@@ -107,45 +107,10 @@ const Pages = (() => {
                         <p>Các chức năng hỗ trợ mua sắm</p>
                     </div>
                     <div class="promo-grid">
-                        <a class="promo-tile" href="#/tra-gop"><b>💳 Trả góp 0%</b><span>Trả trước 0 đồng, duyệt online</span></a>
-                        <a class="promo-tile promo-tile--blue" href="#/khuyen-mai"><b>🎁 Mã giảm giá</b><span>Nhập mã ưu đãi tại bước thanh toán</span></a>
-                        <a class="promo-tile promo-tile--green" href="#/cua-hang"><b>📍 Cửa hàng gần bạn</b><span>40 chi nhánh trên toàn quốc</span></a>
+                        <a class="promo-tile" href="#/flash-sale"><b>⚡ Flash sale</b><span>Săn deal giá sốc theo khung giờ</span></a>
+                        <a class="promo-tile promo-tile--blue" href="#/yeu-thich"><b>♥ Yêu thích</b><span>Lưu các sản phẩm bạn quan tâm</span></a>
+                        <a class="promo-tile promo-tile--green" href="#/so-sanh"><b>⇄ So sánh</b><span>Đối chiếu thông số &amp; giá bán</span></a>
                         <a class="promo-tile promo-tile--amber" href="#/tra-cuu-don-hang"><b>🚚 Theo dõi đơn</b><span>Tra cứu trạng thái vận chuyển</span></a>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:44px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Tin tức &amp; kinh nghiệm</h2>
-                        <p>Cập nhật mẹo chọn máy và tin công nghệ</p>
-                    </div>
-                    ${UI.mockBanner('Trang tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                    <div class="news-grid">
-                        ${Mock.newsArticles.map(article => `
-                            <a class="news-card" href="#/huong-dan">
-                                <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                                <b>${escapeHtml(article.title)}</b>
-                                <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                            </a>`).join('')}
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:52px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Câu hỏi thường gặp</h2>
-                        <p>Giải đáp nhanh cho khách hàng</p>
-                    </div>
-                    ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    <div class="faq-list">
-                        ${Mock.faqs.map(faq => `
-                            <details class="faq-item">
-                                <summary>${escapeHtml(faq.question)}</summary>
-                                <p>${escapeHtml(faq.answer)}</p>
-                            </details>`).join('')}
                     </div>
                 </div>
             </section>`);
@@ -334,14 +299,6 @@ const Pages = (() => {
 
         const specs = parseSpecifications(product.specificationsJson);
 
-        const installmentRows = Mock.installmentPlan(selectedVariant ? selectedVariant.price : product.minPrice).map(plan => `
-            <tr>
-                <td>${escapeHtml(plan.bank)}</td>
-                <td>${plan.months} tháng · ${plan.rate}%</td>
-                <td><b>${formatCurrency(plan.monthlyAmount)}</b>/tháng</td>
-                <td>${escapeHtml(plan.note)}</td>
-            </tr>`).join('');
-
         UI.render(`
             ${UI.breadcrumb([
                 { label: 'Trang chủ', href: '#/' },
@@ -387,10 +344,6 @@ const Pages = (() => {
                             <div class="sku-colors" id="sku-colors"></div>
                         </div>
 
-                        <div class="detail__promo">
-                            🎁 <b>Ưu đãi đang có:</b> Giảm ngay 500.000đ cho đơn từ 5 triệu (mã <b>PHONE500</b>) · Trả góp 0% hạn 12 tháng.
-                        </div>
-
                         <div class="detail__actions">
                             <div class="detail__cta">
                                 <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
@@ -423,24 +376,8 @@ const Pages = (() => {
                             </tbody>
                         </table>` : ''}
 
-                    <h3>Trả góp không tốn phí</h3>
-                    ${UI.mockBanner('Dữ liệu trả góp được mô phỏng, backend chưa có endpoint hỗ trợ.')}
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Trả hàng tháng</th><th>Ghi chú</th></tr></thead>
-                        <tbody>${installmentRows}</tbody>
-                    </table>
-
                     <h3>Đánh giá sản phẩm</h3>
                     <div id="reviews-box"><p class="field__hint">Đang tải đánh giá…</p></div>
-
-                    <h3>Lịch sử giá</h3>
-                    ${UI.mockBanner('Lịch sử giá được mô phỏng từ giá hiện tại.')}
-                    <table class="spec-table">
-                        <tbody>
-                            ${Mock.priceHistory({ ...product, minPrice: selectedVariant ? selectedVariant.price : (product.minPrice || 0) }).map(row => `
-                                <tr><td>${escapeHtml(row.period)}</td><td><b>${formatCurrency(row.price)}</b></td><td>${escapeHtml(row.note)}</td></tr>`).join('')}
-                        </tbody>
-                    </table>
                 </div>
             </div>`);
 
@@ -817,11 +754,6 @@ const Pages = (() => {
                                     <span class="field__label">Ghi chú cho đơn hàng</span>
                                     <textarea name="note" rows="2" placeholder="Ví dụ: gọi trước khi giao"></textarea>
                                 </label>
-                                <label class="field">
-                                    <span class="field__label">Mã ưu đãi</span>
-                                    <input name="discountCode" placeholder="PHONE500">
-                                    ${UI.mockBanner('Mã ưu đãi chưa được backend xử lý, hiện chỉ mang tính minh hoạ.')}
-                                </label>
                                 <div class="form__error" id="checkout-error" hidden></div>
                                 <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng (COD)</button>
                             </form>
@@ -1035,7 +967,6 @@ const Pages = (() => {
 
                 <div class="order-card">
                     <h3 style="font-size:16px;margin:0 0 8px">Theo dõi vận chuyển</h3>
-                    ${UI.mockBanner('Chưa có endpoint tra cứu vận chuyển từ đơn vị vận chuyển.')}
                     <p style="font-size:13.5px;color:var(--ink-soft);margin:0">
                         Đơn vị vận chuyển: <b>${escapeHtml(order.carrier || 'Chưa cập nhật')}</b> ·
                         Mã vận đơn: <b>${escapeHtml(order.trackingNumber || 'Chưa cập nhật')}</b>
@@ -1223,7 +1154,6 @@ const Pages = (() => {
                     <div class="admin-stat"><b>${(lowStock || []).length}</b><span>SKU tồn kho thấp</span></div>
                     <div class="admin-stat"><b>${codItems.length}</b><span>Đơn COD đã thu (gần nhất)</span></div>
                     <div class="admin-stat"><b>${formatCurrency(codTotal)}</b><span>Tiền COD đã thu</span></div>
-                    <div class="admin-stat"><b>${Mock.stores.length}</b><span>Cửa hàng trên hệ thống</span></div>
                 </div>
                 <h4 style="font-size:15px">Đơn hàng COD đã thu tiền</h4>
                 ${codItems.length ? `
@@ -1568,129 +1498,6 @@ const Pages = (() => {
         await draw(null);
     }
 
-    /* ================= NEWS (MOCK) ================= */
-
-    async function newsPage() {
-        UI.loading('Đang tải tin tức...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tin tức', href: '#/tin-tuc' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Tin tức &amp; kinh nghiệm</h2><p>${Mock.newsArticles.length} bài viết</p></div>
-                <div class="news-grid">
-                    ${Mock.newsArticles.map(article => `
-                        <a class="news-card" href="#/huong-dan">
-                            <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                            <b>${escapeHtml(article.title)}</b>
-                            <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                        </a>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= FAQ (MOCK) ================= */
-
-    async function faqPage() {
-        UI.loading('Đang tải câu hỏi thường gặp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Câu hỏi thường gặp', href: '#/cau-hoi' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Câu hỏi thường gặp</h2><p>${Mock.faqs.length} câu hỏi</p></div>
-                <div class="faq-list">
-                    ${Mock.faqs.map(faq => `
-                        <details class="faq-item">
-                            <summary>${escapeHtml(faq.question)}</summary>
-                            <p>${escapeHtml(faq.answer)}</p>
-                        </details>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= STATIC / MOCK PAGES ================= */
-
-    async function promotionsPage() {
-        UI.loading('Đang tải khuyến mãi...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Khuyến mãi', href: '#/khuyen-mai' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Chương trình khuyến mãi chưa có endpoint và bảng dữ liệu riêng trên backend.')}
-                <div class="section__head"><h2>Khuyến mãi đang chạy</h2><p>${Mock.promotions.length} chương trình</p></div>
-                <div class="promo-grid">
-                    ${Mock.promotions.map(promotion => `
-                        <div class="promo-tile">
-                            <b>${escapeHtml(promotion.title)}</b>
-                            <span>${escapeHtml(promotion.subtitle)}</span>
-                            <div style="margin-top:10px;font-size:12px;color:var(--brand);font-weight:700">Mã: ${escapeHtml(promotion.code)}</div>
-                        </div>`).join('')}
-                </div>
-
-                <div class="info-page" style="margin-top:20px">
-                    <h2>Cách áp dụng mã ưu đãi</h2>
-                    <ul>
-                        <li>Nhập mã tại bước thanh toán, sau khi chọn địa chỉ nhận hàng.</li>
-                        <li>Mỗi đơn hàng chỉ áp dụng được một mã ưu đãi tại một thời điểm.</li>
-                        <li>Mã không áp dụng cùng chương trình giảm giá khác trừ khi có thông báo riêng.</li>
-                    </ul>
-                </div>
-            </div>`);
-    }
-
-    async function installmentPage() {
-        UI.loading('Đang tải thông tin trả góp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Trả góp', href: '#/tra-gop' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính toán trả góp chưa có endpoint, số liệu minh hoạ theo mức giá trung bình.')}
-                <div class="section__head"><h2>Trả góp không tốn phí</h2><p>Duyệt online trong 5 phút</p></div>
-                <div class="info-page">
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Lãi suất</th><th>Ghi chú</th></tr></thead>
-                        <tbody>
-                            ${Mock.installments.map(plan => `
-                                <tr>
-                                    <td><b>${escapeHtml(plan.bank)}</b></td>
-                                    <td>${plan.months} tháng</td>
-                                    <td>${plan.rate}%</td>
-                                    <td>${escapeHtml(plan.note)}</td>
-                                </tr>`).join('')}
-                        </tbody>
-                    </table>
-                    <h3>Ví dụ thanh toán</h3>
-                    <p>Sản phẩm giá 23.000.000đ trả góp 12 tháng 0% → mỗi tháng trả khoảng <b>1.916.667đ</b>.</p>
-                </div>
-            </div>`);
-    }
-
-    async function storesPage() {
-        UI.loading('Đang tải hệ thống cửa hàng...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Cửa hàng', href: '#/cua-hang' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách cửa hàng chưa được lưu trong database, đang hiển thị dữ liệu mô phỏng.')}
-                <div class="section__head"><h2>Hệ thống cửa hàng</h2><p>${Mock.stores.length} điểm bán</p></div>
-                <div class="store-grid">
-                    ${Mock.stores.map(store => `
-                        <div class="store-card">
-                            <b>${escapeHtml(store.name)}</b>
-                            <span>${escapeHtml(store.address)}</span>
-                            <span>☎ ${escapeHtml(store.phone)}</span>
-                            <span>🕘 ${escapeHtml(store.hours)} · ${escapeHtml(store.type)}</span>
-                        </div>`).join('')}
-                </div>
-            </div>`);
-    }
-
     async function comparePage(params) {
         UI.loading('Đang so sánh sản phẩm...');
 
@@ -1709,7 +1516,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh', href: '#/so-sanh' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính năng so sánh chưa có endpoint riêng, dữ liệu lấy từ API danh mục.')}
                 <div class="section__head"><h2>So sánh sản phẩm</h2><p>${validProducts.length} sản phẩm</p></div>
                 <div class="info-page" style="overflow-x:auto">
                     <table class="spec-table" style="min-width:520px">
@@ -1767,7 +1573,6 @@ const Pages = (() => {
                 <div class="info-page" style="max-width:640px;margin:0 auto">
                     <h2>Tra cứu đơn hàng</h2>
                     <p>Nhập mã đơn hàng (ví dụ <code>20261104ABC123</code>) để xem trạng thái.</p>
-                    ${UI.mockBanner('Tra cứu bằng mã đơn chưa có endpoint; khách đã đăng nhập dùng được mục "Đơn hàng của tôi".')}
                     <form class="form" id="lookup-form" style="margin-top:14px">
                         <label class="field"><span class="field__label">Mã đơn hàng</span><input name="orderNumber" required placeholder="20261104ABC123"></label>
                         <button class="btn btn--primary" type="submit">Tra cứu</button>
@@ -1804,7 +1609,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Yêu thích', href: '#/yeu-thich' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách yêu thích được lưu cục bộ trên trình duyệt, chưa đồng bộ tài khoản.')}
                 <div class="section__head"><h2>Sản phẩm yêu thích</h2><p>${validProducts.length} sản phẩm</p></div>
                 ${UI.productGrid(validProducts)}
             </div>`);
@@ -1821,16 +1625,11 @@ const Pages = (() => {
         account,
         login,
         register,
-        promotionsPage,
-        installmentPage,
-        storesPage,
         comparePage,
         policyPage,
         orderLookup,
         wishlistPage,
         flashSalePage,
-        newsPage,
-        faqPage,
         simpleInfoPage,
         addToCart
     };
