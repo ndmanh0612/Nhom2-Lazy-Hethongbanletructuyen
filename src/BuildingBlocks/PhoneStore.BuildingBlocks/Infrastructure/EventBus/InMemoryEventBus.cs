@@ -20,11 +20,15 @@ public class InMemoryEventBus : IEventBus
         where TEvent : IDomainEvent
     {
         _logger.LogInformation("Publishing domain event: {EventType} occurred at {OccurredOn}",
-            typeof(TEvent).Name, @event.OccurredOn);
+            @event.GetType().Name, @event.OccurredOn);
 
         if (@event is INotification notification)
         {
             await _mediator.Publish(notification, cancellationToken);
+            return;
         }
+
+        // Surface unsupported messages so an Outbox caller can retry instead of losing them.
+        throw new InvalidOperationException($"Domain event {@event.GetType().Name} must implement INotification.");
     }
 }

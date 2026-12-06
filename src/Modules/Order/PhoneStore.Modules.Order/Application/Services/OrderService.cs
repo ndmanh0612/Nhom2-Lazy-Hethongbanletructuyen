@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Transactions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -53,7 +52,7 @@ public class OrderService : IOrderService
     private readonly IProductPricingContract _pricingContract;
     private readonly IInventoryContract _inventoryContract;
     private readonly IFlashSaleContract _flashSaleContract;
-    private readonly IDomainEventDispatcher _domainEventDispatcher;
+    private readonly ICheckoutTransaction _transaction;
     private readonly IAuthorizationService _authorizationService;
 
     public OrderService(
@@ -62,7 +61,7 @@ public class OrderService : IOrderService
         IProductPricingContract pricingContract,
         IInventoryContract inventoryContract,
         IFlashSaleContract flashSaleContract,
-        IDomainEventDispatcher domainEventDispatcher,
+        ICheckoutTransaction transaction,
         IAuthorizationService authorizationService)
     {
         _orderRepository = orderRepository;
@@ -70,7 +69,7 @@ public class OrderService : IOrderService
         _pricingContract = pricingContract;
         _inventoryContract = inventoryContract;
         _flashSaleContract = flashSaleContract;
-        _domainEventDispatcher = domainEventDispatcher;
+        _transaction = transaction;
         _authorizationService = authorizationService;
     }
 
@@ -78,7 +77,7 @@ public class OrderService : IOrderService
     /// FR-07: Checkout COD.
     ///
     /// N2LHTBLTT-22 / N2LHTBLTT-24: toàn bộ thao tác nằm trong một transaction
-    /// scope (cart + order + inventory) để:
+    /// (cart + order + inventory) dùng chung connection/transaction để:
     /// - đặt giữ tồn kho trước, thất bại thì rollback và không tạo đơn;
     /// - giỏ hàng chỉ chuyển sang CONVERTED sau khi đơn đã lưu thành công;
     /// - nếu bất kỳ bước nào ném lỗi thì transaction bị hủy và dữ liệu giữ nguyên.
@@ -87,6 +86,42 @@ public class OrderService : IOrderService
         long customerId,
         CheckoutRequest request,
         CancellationToken cancellationToken = default)
+    {
+        // Mã đơn có thể trùng khi hai checkout chạy song song (kiểm tra trước rồi mới
+        // INSERT). Unique index chặn lại với lỗi 23505: transaction dùng chung rollback
+        // toàn bộ (giỏ, đơn, tồn kho, flash sale) nên chỉ cần chạy lại với mã mới.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var order = await _transaction.ExecuteAsync(
+                    () => PlaceOrderAsync(customerId, request, cancellationToken),
+                    cancellationToken);
+                return Result.Success(ToDto(order));
+            }
+            catch (DbUpdateException exception) when (OrderNumberConflict.IsOrderNumberUniqueViolation(exception))
+            {
+                _orderRepository.ClearTracking();
+                if (attempt >= MaxOrderNumberAttempts)
+                {
+                    throw new ConflictException(
+                        "Hệ thống đang bận, không sinh được mã đơn hàng. Vui lòng thử lại.",
+                        "ORDER_NUMBER_CONFLICT");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Một lần checkout, chạy bên trong <see cref="ICheckoutTransaction"/> (cart + order +
+    /// inventory + catalog dùng chung connection/transaction): đọc giỏ, lấy giá mới, lưu đơn,
+    /// giữ tồn kho, giữ suất flash sale và đánh dấu giỏ đã chuyển thành đơn. Lỗi ở bất kỳ
+    /// bước nào (kể cả trùng mã đơn) đều rollback cả transaction.
+    /// </summary>
+    private async Task<OrderEntity> PlaceOrderAsync(
+        long customerId,
+        CheckoutRequest request,
+        CancellationToken cancellationToken)
     {
         var cart = await _cartContract.GetActiveCartAsync(customerId, cancellationToken);
         if (cart is null || cart.IsEmpty)
@@ -138,53 +173,7 @@ public class OrderService : IOrderService
                 item.Quantity));
         }
 
-        // Mã đơn có thể trùng khi hai checkout chạy song song (kiểm tra trước rồi mới
-        // INSERT). Unique index chặn lại với lỗi 23505 → rollback toàn bộ, sinh mã mới
-        // và thử lại; các bước sau (giữ kho, flash sale, giỏ) chưa kịp chạy.
-        for (var attempt = 1; ; attempt++)
-        {
-            var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
-            try
-            {
-                var order = await PlaceOrderAsync(
-                    orderNumber, customerId, request, cart.CartId, itemDrafts, flashItems, cancellationToken);
-                return Result.Success(ToDto(order));
-            }
-            catch (DbUpdateException exception) when (OrderNumberConflict.IsOrderNumberUniqueViolation(exception))
-            {
-                _orderRepository.ClearTracking();
-                if (attempt >= MaxOrderNumberAttempts)
-                {
-                    throw new ConflictException(
-                        "Hệ thống đang bận, không sinh được mã đơn hàng. Vui lòng thử lại.",
-                        "ORDER_NUMBER_CONFLICT");
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Phần ghi dữ liệu của checkout, chạy trong một TransactionScope: lưu đơn, giữ tồn kho,
-    /// giữ suất flash sale và đánh dấu giỏ đã chuyển thành đơn. Lỗi ở bất kỳ bước nào
-    /// (kể cả trùng mã đơn) đều rollback cả transaction.
-    /// </summary>
-    private async Task<OrderEntity> PlaceOrderAsync(
-        string orderNumber,
-        long customerId,
-        CheckoutRequest request,
-        long cartId,
-        IReadOnlyList<OrderItemDraft> itemDrafts,
-        IReadOnlyList<FlashSaleReserveItem> flashItems,
-        CancellationToken cancellationToken)
-    {
-        using var transactionScope = new TransactionScope(
-            TransactionScopeOption.Required,
-            new TransactionOptions
-            {
-                IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted,
-                Timeout = TimeSpan.FromSeconds(30)
-            },
-            TransactionScopeAsyncFlowOption.Enabled);
+        var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
 
         // N2LHTBLTT-22: đặt giữ tồn kho với khóa dòng (FOR UPDATE) trong module
         // Inventory. Không đủ tồn thì trả false → rollback toàn bộ checkout.
@@ -202,7 +191,7 @@ public class OrderService : IOrderService
             request.ShippingAddress,
             request.Note,
             itemDrafts,
-            cartId);
+            cart.CartId);
 
         await _orderRepository.AddAsync(order, cancellationToken);
         await _orderRepository.SaveChangesAsync(cancellationToken);
@@ -226,9 +215,7 @@ public class OrderService : IOrderService
             }
         }
 
-        await _cartContract.MarkAsConvertedAsync(cartId, cancellationToken);
-
-        transactionScope.Complete();
+        await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);
 
         return order;
     }
@@ -274,9 +261,8 @@ public class OrderService : IOrderService
         order.Cancel(request.Reason, order.CustomerId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
-        // Dispatch event sau khi đã commit dữ liệu đơn hàng.
-        await _domainEventDispatcher.DispatchAsync(order.DomainEvents, cancellationToken);
-        order.ClearDomainEvents();
+        // OrderDbContext ghi OrderCancelled vào Outbox trong cùng SaveChanges; OutboxWorker
+        // phát lại cho Inventory (hoàn kho) và Catalog (hoàn suất flash sale).
 
         return Result.Success(ToDetailDto(order));
     }
@@ -358,9 +344,7 @@ public class OrderService : IOrderService
         order.MarkDeliveryFailed(request.Reason, request.CancelOrder, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
-        // Nếu đơn bị huỷ do giao thất bại thì phải hoàn tồn kho.
-        await _domainEventDispatcher.DispatchAsync(order.DomainEvents, cancellationToken);
-        order.ClearDomainEvents();
+        // Huỷ do giao thất bại cũng được ghi vào Outbox để hoàn kho / hoàn suất flash sale.
 
         return Result.Success(ToDetailDto(order));
     }

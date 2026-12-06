@@ -1,3 +1,5 @@
+using PhoneStore.Modules.Order.Infrastructure.Outbox;
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -13,14 +15,12 @@ public static class OrderModuleRegistration
 {
     public static IServiceCollection AddOrderModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
-
-        services.AddDbContext<OrderDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", OrderDbContext.Schema)));
+        services.AddPhoneStoreDbContext<OrderDbContext>(OrderDbContext.Schema);
 
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<OutboxProcessor>();
+        services.AddHostedService<OutboxWorker>();
         services.AddScoped<IReportingService, ReportingService>();
 
         // Kiểm quyền truy cập đơn hàng theo tài nguyên (chủ đơn / nhân viên).

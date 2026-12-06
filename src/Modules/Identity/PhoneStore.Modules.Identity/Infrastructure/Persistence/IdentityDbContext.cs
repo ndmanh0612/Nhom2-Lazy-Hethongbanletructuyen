@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Audit;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Identity.Domain.Entities;
 
@@ -19,6 +20,7 @@ public class IdentityDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ConfigureAudit();
 
         modelBuilder.Entity<User>(entity =>
         {

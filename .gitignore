@@ -24,6 +24,7 @@ logs/
 temp/
 TestResults/
 coverage/
+.tools/
 
 ## OS Files
 .DS_Store

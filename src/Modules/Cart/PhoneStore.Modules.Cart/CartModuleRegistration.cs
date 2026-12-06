@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,11 +13,7 @@ public static class CartModuleRegistration
 {
     public static IServiceCollection AddCartModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
-
-        services.AddDbContext<CartDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", CartDbContext.Schema)));
+        services.AddPhoneStoreDbContext<CartDbContext>(CartDbContext.Schema);
 
         services.AddScoped<ICartRepository, CartRepository>();
         services.AddScoped<ICartService, CartService>();

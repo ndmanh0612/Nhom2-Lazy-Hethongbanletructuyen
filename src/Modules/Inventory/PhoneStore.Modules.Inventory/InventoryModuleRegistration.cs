@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,11 +18,7 @@ public static class InventoryModuleRegistration
 {
     public static IServiceCollection AddInventoryModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
-
-        services.AddDbContext<InventoryDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", InventoryDbContext.Schema)));
+        services.AddPhoneStoreDbContext<InventoryDbContext>(InventoryDbContext.Schema);
 
         services.AddScoped<IInventoryContract, InventoryContract>();
         services.AddScoped<IInventoryService, InventoryService>();

@@ -15,9 +15,14 @@ public class CartRepository : ICartRepository
         _dbContext = dbContext;
     }
 
-    public Task<CartEntity?> GetActiveCartByUserAsync(long userId, CancellationToken cancellationToken = default)
+    public async Task<CartEntity?> GetActiveCartByUserAsync(long userId, CancellationToken cancellationToken = default)
     {
-        return _dbContext.Carts
+        // Checkout serializes competing requests for this cart before checking/converting it.
+        if (_dbContext.Database.IsRelational() && _dbContext.Database.CurrentTransaction is not null)
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM cart.carts WHERE \"UserId\" = {userId} AND \"Status\" = 'ACTIVE' FOR UPDATE",
+                cancellationToken);
+        return await _dbContext.Carts
             .Include(cart => cart.Items)
             .FirstOrDefaultAsync(cart => cart.UserId == userId && cart.Status == CartStatus.ACTIVE, cancellationToken);
     }
