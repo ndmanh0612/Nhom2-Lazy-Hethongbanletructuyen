@@ -34,9 +34,18 @@ public sealed class AuditSaveChangesInterceptor(IAuditLog audit) : SaveChangesIn
                 ("identity", "users") => new[] { "Role", "IsActive", "PasswordHash" },
                 ("catalog", "product_variants") => new[] { "Price", "IsActive" },
                 ("catalog", "products") => new[] { "IsActive" },
-                ("ordering", "orders") => new[] { "CollectedAmount" },
+                ("ordering", "orders") => new[] { "CollectedAmount", "PaymentStatus" },
                 _ => Array.Empty<string>()
             };
+            if (entry.State == EntityState.Added && schema == "ordering" && table == "bank_transfer_receipts")
+                audit.Record(context, "BankTransferReconciled", table, entry.Property("Id").CurrentValue!.ToString()!,
+                    JsonSerializer.Serialize(new
+                    {
+                        orderId = entry.Property("OrderId").CurrentValue,
+                        kind = entry.Property("Kind").CurrentValue,
+                        amount = entry.Property("Amount").CurrentValue,
+                        transactionId = entry.Property("BankTransactionId").CurrentValue
+                    }));
             if (entry.State == EntityState.Deleted && schema == "catalog" && table is "products" or "product_variants")
                 audit.Record(context, "ProductDeleted", table!, entry.Property("Id").CurrentValue!.ToString()!, "{}");
             if (entry.State != EntityState.Modified) continue;
@@ -47,7 +56,8 @@ public sealed class AuditSaveChangesInterceptor(IAuditLog audit) : SaveChangesIn
                 var action = field switch
                 {
                     "Role" => "UserRoleChanged", "PasswordHash" => "UserPasswordChanged",
-                    "Price" => "ProductPriceChanged", "CollectedAmount" => "CodCollected",
+                    "Price" => "ProductPriceChanged", "CollectedAmount" => Equals(entry.Property("PaymentMethod").CurrentValue, "QR") ? "BankTransferCollected" : "CodCollected",
+                    "PaymentStatus" => "PaymentStatusChanged",
                     _ => schema == "identity" ? "UserLockChanged"
                         : Equals(property.CurrentValue, false) ? "ProductDeleted" : "ProductRestored"
                 };

@@ -107,45 +107,10 @@ const Pages = (() => {
                         <p>Các chức năng hỗ trợ mua sắm</p>
                     </div>
                     <div class="promo-grid">
-                        <a class="promo-tile" href="#/tra-gop"><b>💳 Trả góp 0%</b><span>Trả trước 0 đồng, duyệt online</span></a>
-                        <a class="promo-tile promo-tile--blue" href="#/khuyen-mai"><b>🎁 Mã giảm giá</b><span>Nhập mã ưu đãi tại bước thanh toán</span></a>
-                        <a class="promo-tile promo-tile--green" href="#/cua-hang"><b>📍 Cửa hàng gần bạn</b><span>40 chi nhánh trên toàn quốc</span></a>
+                        <a class="promo-tile" href="#/flash-sale"><b>⚡ Flash sale</b><span>Săn deal giá sốc theo khung giờ</span></a>
+                        <a class="promo-tile promo-tile--blue" href="#/yeu-thich"><b>♥ Yêu thích</b><span>Lưu các sản phẩm bạn quan tâm</span></a>
+                        <a class="promo-tile promo-tile--green" href="#/so-sanh"><b>⇄ So sánh</b><span>Đối chiếu thông số &amp; giá bán</span></a>
                         <a class="promo-tile promo-tile--amber" href="#/tra-cuu-don-hang"><b>🚚 Theo dõi đơn</b><span>Tra cứu trạng thái vận chuyển</span></a>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:44px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Tin tức &amp; kinh nghiệm</h2>
-                        <p>Cập nhật mẹo chọn máy và tin công nghệ</p>
-                    </div>
-                    ${UI.mockBanner('Trang tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                    <div class="news-grid">
-                        ${Mock.newsArticles.map(article => `
-                            <a class="news-card" href="#/huong-dan">
-                                <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                                <b>${escapeHtml(article.title)}</b>
-                                <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                            </a>`).join('')}
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:52px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Câu hỏi thường gặp</h2>
-                        <p>Giải đáp nhanh cho khách hàng</p>
-                    </div>
-                    ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    <div class="faq-list">
-                        ${Mock.faqs.map(faq => `
-                            <details class="faq-item">
-                                <summary>${escapeHtml(faq.question)}</summary>
-                                <p>${escapeHtml(faq.answer)}</p>
-                            </details>`).join('')}
                     </div>
                 </div>
             </section>`);
@@ -334,14 +299,6 @@ const Pages = (() => {
 
         const specs = parseSpecifications(product.specificationsJson);
 
-        const installmentRows = Mock.installmentPlan(selectedVariant ? selectedVariant.price : product.minPrice).map(plan => `
-            <tr>
-                <td>${escapeHtml(plan.bank)}</td>
-                <td>${plan.months} tháng · ${plan.rate}%</td>
-                <td><b>${formatCurrency(plan.monthlyAmount)}</b>/tháng</td>
-                <td>${escapeHtml(plan.note)}</td>
-            </tr>`).join('');
-
         UI.render(`
             ${UI.breadcrumb([
                 { label: 'Trang chủ', href: '#/' },
@@ -387,10 +344,6 @@ const Pages = (() => {
                             <div class="sku-colors" id="sku-colors"></div>
                         </div>
 
-                        <div class="detail__promo">
-                            🎁 <b>Ưu đãi đang có:</b> Giảm ngay 500.000đ cho đơn từ 5 triệu (mã <b>PHONE500</b>) · Trả góp 0% hạn 12 tháng.
-                        </div>
-
                         <div class="detail__actions">
                             <div class="detail__cta">
                                 <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
@@ -423,24 +376,8 @@ const Pages = (() => {
                             </tbody>
                         </table>` : ''}
 
-                    <h3>Trả góp không tốn phí</h3>
-                    ${UI.mockBanner('Dữ liệu trả góp được mô phỏng, backend chưa có endpoint hỗ trợ.')}
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Trả hàng tháng</th><th>Ghi chú</th></tr></thead>
-                        <tbody>${installmentRows}</tbody>
-                    </table>
-
                     <h3>Đánh giá sản phẩm</h3>
                     <div id="reviews-box"><p class="field__hint">Đang tải đánh giá…</p></div>
-
-                    <h3>Lịch sử giá</h3>
-                    ${UI.mockBanner('Lịch sử giá được mô phỏng từ giá hiện tại.')}
-                    <table class="spec-table">
-                        <tbody>
-                            ${Mock.priceHistory({ ...product, minPrice: selectedVariant ? selectedVariant.price : (product.minPrice || 0) }).map(row => `
-                                <tr><td>${escapeHtml(row.period)}</td><td><b>${formatCurrency(row.price)}</b></td><td>${escapeHtml(row.note)}</td></tr>`).join('')}
-                        </tbody>
-                    </table>
                 </div>
             </div>`);
 
@@ -699,7 +636,7 @@ const Pages = (() => {
                 <td><button class="btn btn--ghost btn--sm" data-remove-item="${item.id}">Xóa</button></td>
             </tr>`).join('');
 
-        const shippingFee = cartData.subtotal >= 500000 ? 0 : 30000;
+        const shippingFee = cartData.subtotal >= 10000000 ? 0 : 30000;
         const total = cartData.subtotal + shippingFee;
 
         UI.render(`
@@ -723,10 +660,10 @@ const Pages = (() => {
                     <div class="panel__body">
                         <div class="summary-row"><span>Tổng tiền hàng (${cartData.totalQuantity} sản phẩm)</span><b>${formatCurrency(cartData.subtotal)}</b></div>
                         <div class="summary-row"><span>Phí vận chuyển</span><b>${shippingFee === 0 ? 'Miễn phí' : formatCurrency(shippingFee)}</b></div>
-                        ${shippingFee > 0 ? '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0 0">Mua thêm ' + formatCurrency(500000 - cartData.subtotal) + ' để được miễn phí vận chuyển.</p>' : ''}
+                        ${shippingFee > 0 ? '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0 0">Mua thêm ' + formatCurrency(10000000 - cartData.subtotal) + ' để được miễn phí vận chuyển.</p>' : ''}
                         <div class="summary-row summary-row--total"><span>Tổng cộng</span><b>${formatCurrency(total)}</b></div>
                         <a class="btn btn--primary btn--block" href="#/thanh-toan" style="margin-top:14px">Tiến hành thanh toán</a>
-                        <p style="font-size:12px;color:var(--ink-soft);text-align:center;margin:10px 0 0">Thanh toán khi nhận hàng (COD)</p>
+                        <p style="font-size:12px;color:var(--ink-soft);text-align:center;margin:10px 0 0">Chọn COD hoặc chuyển khoản QR tại bước thanh toán.</p>
                     </div>
                 </aside>
             </div>`);
@@ -773,9 +710,10 @@ const Pages = (() => {
 
         UI.loading('Đang chuẩn bị thanh toán...');
 
-        const [cartData, addresses] = await Promise.all([
+        const [cartData, addresses, paymentOptions] = await Promise.all([
             Api.cart.get(),
-            Api.auth.addresses().catch(() => [])
+            Api.auth.addresses().catch(() => []),
+            Api.order.paymentOptions()
         ]);
 
         if (!cartData.items || cartData.items.length === 0) {
@@ -784,7 +722,7 @@ const Pages = (() => {
         }
 
         const selected = addresses[0] || { receiverName: '', receiverPhone: '', addressText: '' };
-        const shippingFee = cartData.subtotal >= 500000 ? 0 : 30000;
+        const shippingFee = cartData.subtotal >= 10000000 ? 0 : 30000;
 
         UI.render(`
             ${UI.breadcrumb([
@@ -817,13 +755,14 @@ const Pages = (() => {
                                     <span class="field__label">Ghi chú cho đơn hàng</span>
                                     <textarea name="note" rows="2" placeholder="Ví dụ: gọi trước khi giao"></textarea>
                                 </label>
-                                <label class="field">
-                                    <span class="field__label">Mã ưu đãi</span>
-                                    <input name="discountCode" placeholder="PHONE500">
-                                    ${UI.mockBanner('Mã ưu đãi chưa được backend xử lý, hiện chỉ mang tính minh hoạ.')}
-                                </label>
+                                <fieldset class="payment-methods">
+                                    <legend>Phương thức thanh toán</legend>
+                                    <label><input type="radio" name="paymentMethod" value="COD" checked> Thanh toán khi nhận hàng (COD)</label>
+                                    ${paymentOptions.qrEnabled ? '<label><input type="radio" name="paymentMethod" value="QR"> Chuyển khoản ngân hàng bằng QR</label>' : ''}
+                                    <p>Thanh toán QR được nhân viên xác nhận sau khi đối soát tiền vào tài khoản.</p>
+                                </fieldset>
                                 <div class="form__error" id="checkout-error" hidden></div>
-                                <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng (COD)</button>
+                                <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng</button>
                             </form>
                         </div>
                     </div>
@@ -873,7 +812,8 @@ const Pages = (() => {
                     receiverName: form.receiverName.value.trim(),
                     receiverPhone: form.receiverPhone.value.trim(),
                     shippingAddress: form.shippingAddress.value.trim(),
-                    note: form.note.value.trim() || null
+                    note: form.note.value.trim() || null,
+                    paymentMethod: form.paymentMethod.value
                 });
                 await App.refreshCartBadge();
                 UI.toast('Đặt hàng thành công!', 'success');
@@ -919,7 +859,7 @@ const Pages = (() => {
     }
 
     function orderCard(order) {
-        const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED';
+        const canCancel = !Api.isStaff() && (order.status === 'PENDING' || order.status === 'CONFIRMED');
         return `
             <div class="order-card">
                 <div class="order-card__head">
@@ -954,7 +894,7 @@ const Pages = (() => {
             if (!reason) return;
             try {
                 await Api.order.cancel(node.dataset.cancelOrder, reason);
-                UI.toast('Đã hủy đơn hàng và hoàn trả tồn kho.', 'success');
+                UI.toast('Đã hủy đơn. Tồn kho sẽ được hoàn sau khi xử lý; khoản QR đã trả sẽ chờ hoàn tiền.', 'success');
                 orders();
             } catch (error) {
                 UI.toast(error.message, 'error');
@@ -970,6 +910,7 @@ const Pages = (() => {
 
         UI.loading('Đang tải chi tiết đơn hàng...');
         const order = await Api.order.detail(params.get('id'));
+        const payment = order.paymentMethod === 'QR' ? await Api.order.payment(order.id) : null;
 
         const timeline = (order.statusHistories || []).map(history => `
             <div class="order-item-row" style="align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)">
@@ -980,7 +921,7 @@ const Pages = (() => {
                 <span style="font-size:12.5px;color:var(--ink-soft)">${formatDate(history.changedAt)}</span>
             </div>`).join('');
 
-        const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED';
+        const canCancel = !Api.isStaff() && (order.status === 'PENDING' || order.status === 'CONFIRMED');
 
         UI.render(`
             ${UI.breadcrumb([
@@ -1000,9 +941,10 @@ const Pages = (() => {
                     <div class="info-grid" style="margin:16px 0">
                         <div class="info-tile"><b>Người nhận</b><span>${escapeHtml(order.receiverName)}<br>${escapeHtml(order.receiverPhone)}</span></div>
                         <div class="info-tile"><b>Địa chỉ</b><span>${escapeHtml(order.shippingAddress)}</span></div>
-                        <div class="info-tile"><b>Thanh toán</b><span>${escapeHtml(order.paymentMethod)} · ${order.collectedAmount ? `Đã thu ${formatCurrency(order.collectedAmount)}` : 'Chưa thu'}</span></div>
+                        <div class="info-tile"><b>Thanh toán</b><span>${order.paymentMethod === 'QR' ? 'Chuyển khoản QR' : 'COD'} · ${escapeHtml(paymentLabel(order.paymentStatus))}</span></div>
                     </div>
 
+                    ${payment ? paymentPanel(payment) : ''}
                     ${order.note ? `<p style="font-size:13.5px;color:var(--ink-soft)"><b>Ghi chú:</b> ${escapeHtml(order.note)}</p>` : ''}
 
                     <h3 style="font-size:16px;margin:18px 0 8px">Sản phẩm</h3>
@@ -1024,7 +966,7 @@ const Pages = (() => {
 
                     <div class="order-card__foot" style="margin-top:16px">
                         ${canCancel ? '<button class="btn btn--ghost btn--sm" data-cancel-order="' + order.id + '">Hủy đơn</button>' : ''}
-                        <a class="btn btn--outline btn--sm" href="#/don-hang">← Về danh sách đơn</a>
+                        <a class="btn btn--outline btn--sm" href="${Api.isStaff() ? '#/tai-khoan' : '#/don-hang'}">← ${Api.isStaff() ? 'Về trang nhân viên' : 'Về danh sách đơn'}</a>
                     </div>
                 </div>
 
@@ -1035,7 +977,6 @@ const Pages = (() => {
 
                 <div class="order-card">
                     <h3 style="font-size:16px;margin:0 0 8px">Theo dõi vận chuyển</h3>
-                    ${UI.mockBanner('Chưa có endpoint tra cứu vận chuyển từ đơn vị vận chuyển.')}
                     <p style="font-size:13.5px;color:var(--ink-soft);margin:0">
                         Đơn vị vận chuyển: <b>${escapeHtml(order.carrier || 'Chưa cập nhật')}</b> ·
                         Mã vận đơn: <b>${escapeHtml(order.trackingNumber || 'Chưa cập nhật')}</b>
@@ -1044,6 +985,96 @@ const Pages = (() => {
             </div>`);
 
         bindOrderActions();
+        bindPaymentActions(order.id);
+    }
+
+    function paymentLabel(status) {
+        return ({ UNPAID: 'Chưa thanh toán', PAID: 'Đã thanh toán', REFUND_PENDING: 'Chờ hoàn tiền', REFUNDED: 'Đã hoàn tiền' })[status] || 'Chưa thanh toán';
+    }
+
+    function paymentPanel(payment) {
+        const isStaff = Api.isStaff();
+        const canConfirm = isStaff && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING';
+        const canRefund = isStaff && payment.paymentStatus === 'REFUND_PENDING';
+        const qr = payment.qrImageDataUrl && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(payment.qrImageDataUrl)
+            ? `<img class="payment-qr" src="${payment.qrImageDataUrl}" alt="Mã QR chuyển khoản cho đơn ${escapeHtml(payment.orderNumber)}" width="280" height="280">` : '';
+        return `<section class="payment-panel" aria-label="Thanh toán chuyển khoản QR">
+            <div><h3>Thanh toán QR · ${escapeHtml(paymentLabel(payment.paymentStatus))}</h3>
+                <p>Ngân hàng: <b>${escapeHtml(payment.bankName)}</b><br>Chủ tài khoản: <b>${escapeHtml(payment.accountName)}</b></p>
+                <div class="payment-copy-row"><span>Số tài khoản: <b>${escapeHtml(payment.accountNumber)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.accountNumber)}">Sao chép STK</button></div>
+                <div class="payment-copy-row"><span>Số tiền: <b>${formatCurrency(payment.amount)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${payment.amount}">Sao chép số tiền</button></div>
+                <div class="payment-copy-row"><span>Nội dung: <b>${escapeHtml(payment.transferReference)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.transferReference)}">Sao chép nội dung</button></div>
+                ${qr ? `<p>Quét bằng ứng dụng ngân hàng, kiểm tra người nhận và chuyển đúng số tiền, đúng nội dung trên.
+                    Nhân viên sẽ xác nhận sau khi đối soát giao dịch.</p>` : ''}
+                ${payment.orderStatus === 'CANCELLED' ? '<p>Đơn đã hủy. Vui lòng không chuyển tiền cho đơn này.</p>' : ''}
+                ${payment.paymentStatus === 'REFUND_PENDING' ? '<p>Khoản tiền đã nhận đang chờ nhân viên hoàn lại và đối soát.</p>' : ''}
+                <button type="button" class="btn btn--outline btn--sm" id="refresh-qr-payment">Kiểm tra trạng thái</button>
+            </div>
+            ${qr ? `<div class="payment-qr-wrap">${qr}</div>` : ''}
+            ${canConfirm || canRefund ? `<form id="reconcile-qr-payment" class="form payment-reconcile" data-refund="${canRefund}">
+                <h4>${canRefund ? 'Ghi nhận khoản hoàn tiền đã chuyển' : 'Đối soát tiền đã nhận'}</h4>
+                <label class="field"><span class="field__label">Mã giao dịch ngân hàng *</span>
+                    <input name="bankTransactionId" required minlength="4" maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9./_-]{3,99}" autocomplete="off"></label>
+                <label class="field"><span class="field__label">Số tiền thực tế trên sao kê (VND) *</span>
+                    <input name="amount" type="number" min="1" step="1" required inputmode="numeric"></label>
+                <label><input type="checkbox" required> ${canRefund ? 'Tôi đã thực hiện hoàn tiền tại ngân hàng và kiểm tra giao dịch.' : 'Tôi đã kiểm tra sao kê và nhận đủ tiền đúng nội dung của đơn này.'}</label>
+                <div class="form__error" id="qr-payment-error" hidden></div>
+                <button type="submit" class="btn btn--primary">${canRefund ? 'Xác nhận đã hoàn tiền' : 'Xác nhận đã nhận tiền'}</button>
+            </form>` : ''}
+            ${payment.receipts?.length ? `<div class="payment-receipts"><h4>Lịch sử đối soát</h4>${payment.receipts.map(receipt =>
+                `<p>${receipt.kind === 'REFUND' ? 'Đã hoàn' : 'Đã nhận'} ${formatCurrency(receipt.amount)} · Mã giao dịch <b>${escapeHtml(receipt.bankTransactionId)}</b> · ${formatDate(receipt.confirmedAt)}</p>`).join('')}</div>` : ''}
+        </section>`;
+    }
+
+    function bindPaymentActions(orderId) {
+        document.querySelectorAll('[data-copy-payment]').forEach(button => button.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(button.dataset.copyPayment); UI.toast('Đã sao chép.', 'success'); }
+            catch { UI.toast('Không sao chép được. Vui lòng chọn và sao chép nội dung hiển thị.', 'error'); }
+        }));
+        const refresh = document.getElementById('refresh-qr-payment');
+        refresh?.addEventListener('click', async () => {
+            refresh.disabled = true;
+            try { await orderDetail(new URLSearchParams({ id: orderId })); }
+            catch (error) { UI.toast(error.message, 'error'); refresh.disabled = false; }
+        });
+        const form = document.getElementById('reconcile-qr-payment');
+        form?.addEventListener('submit', async event => {
+            event.preventDefault();
+            const submit = form.querySelector('button[type="submit"]');
+            const errorBox = document.getElementById('qr-payment-error');
+            submit.disabled = true;
+            try {
+                const amount = Number(form.amount.value);
+                if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Nhập số tiền VND nguyên hợp lệ.');
+                const payload = { amount, bankTransactionId: form.bankTransactionId.value.trim() };
+                if (form.dataset.refund === 'true') await Api.admin.confirmRefund(orderId, payload);
+                else await Api.admin.confirmPayment(orderId, payload);
+                UI.toast('Đã ghi nhận đối soát.', 'success');
+                await orderDetail(new URLSearchParams({ id: orderId }));
+            } catch (error) { errorBox.hidden = false; errorBox.textContent = error.message; submit.disabled = false; }
+        });
+    }
+
+    async function loadQrPaymentQueue(status = 'UNPAID', page = 1) {
+        const container = document.getElementById('qr-payment-queue');
+        if (!container) return;
+        try {
+            const result = await Api.admin.qrPayments({ status, page, pageSize: 20 });
+            container.innerHTML = `<h4>Đối soát thanh toán QR (${result.totalCount} đơn)</h4>
+                <label class="field"><span class="field__label">Trạng thái thanh toán</span><select id="qr-payment-status">${['UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED'].map(value =>
+                    `<option value="${value}" ${value === status ? 'selected' : ''}>${paymentLabel(value)}</option>`).join('')}</select></label>
+                ${result.items.length ? `<div class="payment-table-wrap"><table class="data-table"><thead><tr><th>Đơn hàng</th><th>Số tiền</th><th>Nội dung chuyển khoản</th><th>Thao tác</th></tr></thead><tbody>
+                    ${result.items.map(item => `<tr><td>${escapeHtml(item.orderNumber)}</td><td>${formatCurrency(item.amount)}</td><td>${escapeHtml(item.transferReference)}</td>
+                        <td><a class="btn btn--outline btn--sm" href="#/don-hang/${item.orderId}">Xem / đối soát</a></td></tr>`).join('')}</tbody></table></div>` : '<p>Không có đơn ở trạng thái này.</p>'}
+                <div class="payment-copy-row"><button id="qr-queue-prev" class="btn btn--outline btn--sm" ${result.hasPreviousPage ? '' : 'disabled'}>Trang trước</button>
+                    <span>Trang ${result.page} / ${Math.max(1, result.totalPages)}</span><button id="qr-queue-next" class="btn btn--outline btn--sm" ${result.hasNextPage ? '' : 'disabled'}>Trang sau</button></div>`;
+            document.getElementById('qr-payment-status').addEventListener('change', event => loadQrPaymentQueue(event.target.value));
+            document.getElementById('qr-queue-prev').addEventListener('click', () => loadQrPaymentQueue(status, page - 1));
+            document.getElementById('qr-queue-next').addEventListener('click', () => loadQrPaymentQueue(status, page + 1));
+        } catch (error) { container.innerHTML = `<p class="form__error">Không tải được danh sách QR: ${escapeHtml(error.message)}</p>`; }
     }
 
     /* ================= ACCOUNT ================= */
@@ -1223,8 +1254,8 @@ const Pages = (() => {
                     <div class="admin-stat"><b>${(lowStock || []).length}</b><span>SKU tồn kho thấp</span></div>
                     <div class="admin-stat"><b>${codItems.length}</b><span>Đơn COD đã thu (gần nhất)</span></div>
                     <div class="admin-stat"><b>${formatCurrency(codTotal)}</b><span>Tiền COD đã thu</span></div>
-                    <div class="admin-stat"><b>${Mock.stores.length}</b><span>Cửa hàng trên hệ thống</span></div>
                 </div>
+                <div id="qr-payment-queue"></div>
                 <h4 style="font-size:15px">Đơn hàng COD đã thu tiền</h4>
                 ${codItems.length ? `
                     <table class="data-table">
@@ -1249,6 +1280,7 @@ const Pages = (() => {
                                 <tr><td>#${stock.productVariantId}</td><td><b style="color:var(--brand)">${stock.availableQuantity ?? stock.quantity ?? 0}</b></td></tr>`).join('')}
                         </tbody>
                     </table>` : '<p style="font-size:13.5px;color:var(--ink-soft)">Không có SKU nào tồn kho thấp.</p>'}`;
+            await loadQrPaymentQueue();
         } catch (error) {
             container.innerHTML = `<p style="color:var(--brand);font-size:13.5px">${escapeHtml(error.message)}</p>`;
         }
@@ -1568,129 +1600,6 @@ const Pages = (() => {
         await draw(null);
     }
 
-    /* ================= NEWS (MOCK) ================= */
-
-    async function newsPage() {
-        UI.loading('Đang tải tin tức...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tin tức', href: '#/tin-tuc' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Tin tức &amp; kinh nghiệm</h2><p>${Mock.newsArticles.length} bài viết</p></div>
-                <div class="news-grid">
-                    ${Mock.newsArticles.map(article => `
-                        <a class="news-card" href="#/huong-dan">
-                            <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                            <b>${escapeHtml(article.title)}</b>
-                            <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                        </a>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= FAQ (MOCK) ================= */
-
-    async function faqPage() {
-        UI.loading('Đang tải câu hỏi thường gặp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Câu hỏi thường gặp', href: '#/cau-hoi' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Câu hỏi thường gặp</h2><p>${Mock.faqs.length} câu hỏi</p></div>
-                <div class="faq-list">
-                    ${Mock.faqs.map(faq => `
-                        <details class="faq-item">
-                            <summary>${escapeHtml(faq.question)}</summary>
-                            <p>${escapeHtml(faq.answer)}</p>
-                        </details>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= STATIC / MOCK PAGES ================= */
-
-    async function promotionsPage() {
-        UI.loading('Đang tải khuyến mãi...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Khuyến mãi', href: '#/khuyen-mai' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Chương trình khuyến mãi chưa có endpoint và bảng dữ liệu riêng trên backend.')}
-                <div class="section__head"><h2>Khuyến mãi đang chạy</h2><p>${Mock.promotions.length} chương trình</p></div>
-                <div class="promo-grid">
-                    ${Mock.promotions.map(promotion => `
-                        <div class="promo-tile">
-                            <b>${escapeHtml(promotion.title)}</b>
-                            <span>${escapeHtml(promotion.subtitle)}</span>
-                            <div style="margin-top:10px;font-size:12px;color:var(--brand);font-weight:700">Mã: ${escapeHtml(promotion.code)}</div>
-                        </div>`).join('')}
-                </div>
-
-                <div class="info-page" style="margin-top:20px">
-                    <h2>Cách áp dụng mã ưu đãi</h2>
-                    <ul>
-                        <li>Nhập mã tại bước thanh toán, sau khi chọn địa chỉ nhận hàng.</li>
-                        <li>Mỗi đơn hàng chỉ áp dụng được một mã ưu đãi tại một thời điểm.</li>
-                        <li>Mã không áp dụng cùng chương trình giảm giá khác trừ khi có thông báo riêng.</li>
-                    </ul>
-                </div>
-            </div>`);
-    }
-
-    async function installmentPage() {
-        UI.loading('Đang tải thông tin trả góp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Trả góp', href: '#/tra-gop' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính toán trả góp chưa có endpoint, số liệu minh hoạ theo mức giá trung bình.')}
-                <div class="section__head"><h2>Trả góp không tốn phí</h2><p>Duyệt online trong 5 phút</p></div>
-                <div class="info-page">
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Lãi suất</th><th>Ghi chú</th></tr></thead>
-                        <tbody>
-                            ${Mock.installments.map(plan => `
-                                <tr>
-                                    <td><b>${escapeHtml(plan.bank)}</b></td>
-                                    <td>${plan.months} tháng</td>
-                                    <td>${plan.rate}%</td>
-                                    <td>${escapeHtml(plan.note)}</td>
-                                </tr>`).join('')}
-                        </tbody>
-                    </table>
-                    <h3>Ví dụ thanh toán</h3>
-                    <p>Sản phẩm giá 23.000.000đ trả góp 12 tháng 0% → mỗi tháng trả khoảng <b>1.916.667đ</b>.</p>
-                </div>
-            </div>`);
-    }
-
-    async function storesPage() {
-        UI.loading('Đang tải hệ thống cửa hàng...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Cửa hàng', href: '#/cua-hang' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách cửa hàng chưa được lưu trong database, đang hiển thị dữ liệu mô phỏng.')}
-                <div class="section__head"><h2>Hệ thống cửa hàng</h2><p>${Mock.stores.length} điểm bán</p></div>
-                <div class="store-grid">
-                    ${Mock.stores.map(store => `
-                        <div class="store-card">
-                            <b>${escapeHtml(store.name)}</b>
-                            <span>${escapeHtml(store.address)}</span>
-                            <span>☎ ${escapeHtml(store.phone)}</span>
-                            <span>🕘 ${escapeHtml(store.hours)} · ${escapeHtml(store.type)}</span>
-                        </div>`).join('')}
-                </div>
-            </div>`);
-    }
-
     async function comparePage(params) {
         UI.loading('Đang so sánh sản phẩm...');
 
@@ -1709,7 +1618,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh', href: '#/so-sanh' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính năng so sánh chưa có endpoint riêng, dữ liệu lấy từ API danh mục.')}
                 <div class="section__head"><h2>So sánh sản phẩm</h2><p>${validProducts.length} sản phẩm</p></div>
                 <div class="info-page" style="overflow-x:auto">
                     <table class="spec-table" style="min-width:520px">
@@ -1767,7 +1675,6 @@ const Pages = (() => {
                 <div class="info-page" style="max-width:640px;margin:0 auto">
                     <h2>Tra cứu đơn hàng</h2>
                     <p>Nhập mã đơn hàng (ví dụ <code>20261104ABC123</code>) để xem trạng thái.</p>
-                    ${UI.mockBanner('Tra cứu bằng mã đơn chưa có endpoint; khách đã đăng nhập dùng được mục "Đơn hàng của tôi".')}
                     <form class="form" id="lookup-form" style="margin-top:14px">
                         <label class="field"><span class="field__label">Mã đơn hàng</span><input name="orderNumber" required placeholder="20261104ABC123"></label>
                         <button class="btn btn--primary" type="submit">Tra cứu</button>
@@ -1804,7 +1711,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Yêu thích', href: '#/yeu-thich' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách yêu thích được lưu cục bộ trên trình duyệt, chưa đồng bộ tài khoản.')}
                 <div class="section__head"><h2>Sản phẩm yêu thích</h2><p>${validProducts.length} sản phẩm</p></div>
                 ${UI.productGrid(validProducts)}
             </div>`);
@@ -1821,16 +1727,11 @@ const Pages = (() => {
         account,
         login,
         register,
-        promotionsPage,
-        installmentPage,
-        storesPage,
         comparePage,
         policyPage,
         orderLookup,
         wishlistPage,
         flashSalePage,
-        newsPage,
-        faqPage,
         simpleInfoPage,
         addToCart
     };

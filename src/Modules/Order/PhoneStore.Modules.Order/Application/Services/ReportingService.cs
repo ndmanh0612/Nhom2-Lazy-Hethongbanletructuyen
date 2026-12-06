@@ -57,12 +57,12 @@ public class ReportingService : IReportingService
 
         if (fromDate.HasValue)
         {
-            query = query.Where(o => (o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromDate.Value);
         }
 
         if (toDate.HasValue)
         {
-            query = query.Where(o => (o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toDate.Value);
         }
 
         // Tính SUM / COUNT ngay trên PostgreSQL, không kéo từng đơn về RAM.

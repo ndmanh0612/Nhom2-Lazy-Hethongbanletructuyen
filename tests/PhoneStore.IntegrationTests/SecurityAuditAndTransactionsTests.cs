@@ -147,7 +147,8 @@ public class SecurityAuditAndTransactionsTests(PhoneStoreApiFactory factory)
             new FailingCart(services.GetRequiredService<ICartContract>()),
             services.GetRequiredService<IProductPricingContract>(), services.GetRequiredService<IInventoryContract>(),
             services.GetRequiredService<IFlashSaleContract>(), services.GetRequiredService<ICheckoutTransaction>(),
-            services.GetRequiredService<IAuthorizationService>());
+            services.GetRequiredService<IAuthorizationService>(),
+            services.GetRequiredService<Microsoft.Extensions.Options.IOptions<PhoneStore.Modules.Order.Application.Payments.BankTransferOptions>>());
         var request = new CheckoutRequest("Rollback", "0912345678", "123 Test", null);
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CheckoutAsync(userId, request));
         using var verification = factory.Services.CreateScope();

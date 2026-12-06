@@ -36,12 +36,7 @@ const App = (() => {
         { pattern: '/tai-khoan', handler: Pages.account },
         { pattern: '/dang-nhap', handler: Pages.login },
         { pattern: '/dang-ky', handler: Pages.register },
-        { pattern: '/khuyen-mai', handler: Pages.promotionsPage },
         { pattern: '/flash-sale', handler: Pages.flashSalePage },
-        { pattern: '/tin-tuc', handler: Pages.newsPage },
-        { pattern: '/cau-hoi', handler: Pages.faqPage },
-        { pattern: '/tra-gop', handler: Pages.installmentPage },
-        { pattern: '/cua-hang', handler: Pages.storesPage },
         { pattern: '/so-sanh', handler: Pages.comparePage },
         { pattern: '/chinh-sach/:id', handler: Pages.policyPage },
         { pattern: '/tra-cuu-don-hang', handler: Pages.orderLookup },
@@ -60,7 +55,6 @@ const App = (() => {
             '/lien-he': ['Liên hệ', 'Tổng đài 1800 1234 hoạt động 08:00 - 21:30. Email: cskh@phonestore.vn. Trụ sở: 123 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh.'],
             '/tuy-dung': ['Tuyển dụng', 'Chúng tôi đang cần nhân viên bán hàng, nhân viên kho và kỹ thuật viên. Gửi CV về cskh@phonestore.vn để ứng tuyển.'],
             '/huong-dan': null,
-            '/thanh-toan': null,
             '/van-chuyen': null,
             '/bao-hanh': null,
             '/doi-tra': null
@@ -140,8 +134,7 @@ const App = (() => {
                 '<a class="category-link category-link--all" href="#/san-pham">☰ Tất cả sản phẩm</a>',
                 ...categories.map(category => `
                     <a class="category-link" href="#/danh-muc/${category.id}">${UI.escapeHtml(category.name)}</a>`),
-                '<a class="category-link" href="#/flash-sale">⚡ Flash sale</a>',
-                '<a class="category-link" href="#/tra-gop">Trả góp 0%</a>'
+                '<a class="category-link" href="#/flash-sale">⚡ Flash sale</a>'
             ].join('');
         } catch {
             bar.innerHTML = '<a class="category-link" href="#/san-pham">Tất cả sản phẩm</a>';

@@ -8,6 +8,7 @@ using PhoneStore.Modules.Order.Application.Authorization;
 using PhoneStore.Modules.Order.Application.Services;
 using PhoneStore.Modules.Order.Infrastructure.Persistence;
 using PhoneStore.Modules.Order.Infrastructure.Repositories;
+using PhoneStore.Modules.Order.Application.Payments;
 
 namespace PhoneStore.Modules.Order;
 
@@ -16,6 +17,10 @@ public static class OrderModuleRegistration
     public static IServiceCollection AddOrderModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddPhoneStoreDbContext<OrderDbContext>(OrderDbContext.Schema);
+        services.AddOptions<BankTransferOptions>().Bind(configuration.GetSection(BankTransferOptions.SectionName))
+            .Validate(options => options.IsValid(), "Payments:BankTransfer: thông tin tài khoản nhận QR không hợp lệ.")
+            .ValidateOnStart();
+        services.AddScoped<PaymentService>();
 
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IOrderService, OrderService>();

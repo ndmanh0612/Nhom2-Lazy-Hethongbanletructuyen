@@ -41,7 +41,8 @@ public record OrderDto(
     long? CollectedAmount,
     DateTimeOffset? CollectedAt,
     IReadOnlyList<OrderItemDto> Items,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string PaymentStatus = "UNPAID");
 
 public record OrderDetailDto(
     long Id,
@@ -66,7 +67,8 @@ public record OrderDetailDto(
     DateTimeOffset? CollectedAt,
     IReadOnlyList<OrderItemDto> Items,
     IReadOnlyList<OrderStatusHistoryDto> StatusHistories,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string PaymentStatus = "UNPAID");
 
 /// <summary>
 /// FR-07: Thông tin người nhận cho đơn hàng COD.
@@ -76,7 +78,8 @@ public record CheckoutRequest(
     string ReceiverName,
     string ReceiverPhone,
     string ShippingAddress,
-    string? Note);
+    string? Note,
+    string PaymentMethod = "COD");
 
 /// <summary>
 /// FR-09: Lý do hủy đơn. Validation bằng CancelOrderRequestValidator.

@@ -280,6 +280,9 @@ const Api = (() => {
             return request('/orders/checkout', { method: 'POST', body: payload });
         },
 
+        async paymentOptions() { return request('/orders/payment-options'); },
+        async payment(orderId) { return request(`/orders/${orderId}/payment`); },
+
         async cancel(orderId, reason) {
             return request(`/orders/${orderId}/cancel`, { method: 'POST', body: { reason } });
         }
@@ -288,6 +291,15 @@ const Api = (() => {
     /* ---------------- Inventory & staff (FR-10, FR-11, FR-14, FR-15) ---------------- */
 
     const admin = {
+        async qrPayments(query = {}) {
+            return request(`/admin/orders/qr-payments?${new URLSearchParams(query)}`);
+        },
+        async confirmPayment(orderId, payload) {
+            return request(`/orders/${orderId}/payment/confirm`, { method: 'POST', body: payload });
+        },
+        async confirmRefund(orderId, payload) {
+            return request(`/orders/${orderId}/payment/refund`, { method: 'POST', body: payload });
+        },
         async stocks() {
             return request('/admin/inventory/stocks');
         },

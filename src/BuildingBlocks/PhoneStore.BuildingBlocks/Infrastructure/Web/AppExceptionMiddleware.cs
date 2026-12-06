@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using PhoneStore.BuildingBlocks.Common;
@@ -46,6 +47,17 @@ public class AppExceptionMiddleware
             context.Response.StatusCode = (int)exception.StatusCode;
             context.Response.ContentType = "application/json; charset=utf-8";
             await context.Response.WriteAsJsonAsync(response);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            _logger.LogWarning(exception, "Concurrent change: {RequestId}", context.TraceIdentifier);
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            await context.Response.WriteAsJsonAsync(new ErrorResponse
+            {
+                Code = "CONCURRENT_CHANGE",
+                Message = "Dữ liệu vừa được cập nhật bởi thao tác khác. Vui lòng tải lại trước khi thử lại.",
+                RequestId = context.TraceIdentifier, Timestamp = DateTimeOffset.UtcNow
+            });
         }
         catch (Exception exception)
         {

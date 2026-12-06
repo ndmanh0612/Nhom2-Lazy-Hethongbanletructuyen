@@ -2,6 +2,7 @@ using PhoneStore.BuildingBlocks.Contracts.Order;
 using PhoneStore.BuildingBlocks.Domain;
 using PhoneStore.BuildingBlocks.Exceptions;
 using PhoneStore.Modules.Order.Domain.Enums;
+using PaymentState = PhoneStore.Modules.Order.Domain.Enums.PaymentStatus;
 
 namespace PhoneStore.Modules.Order.Domain.Entities;
 
@@ -21,6 +22,12 @@ public class Order : AggregateRoot<long>
 
     public OrderStatus Status { get; private set; } = OrderStatus.PENDING;
     public string PaymentMethod { get; private set; } = "COD";
+    public PaymentState PaymentStatus { get; private set; } = PaymentState.UNPAID;
+    public string? TransferReference { get; private set; }
+    public string? BankName { get; private set; }
+    public string? BankBin { get; private set; }
+    public string? BankAccountNumber { get; private set; }
+    public string? BankAccountName { get; private set; }
     public long Subtotal { get; private set; }
     public long ShippingFee { get; private set; }
     public long TotalAmount { get; private set; }
@@ -95,6 +102,9 @@ public class Order : AggregateRoot<long>
 
     public void ChangeStatus(OrderStatus newStatus, string? note = null, long? changedBy = null)
     {
+        if (PaymentMethod == "QR" && PaymentStatus != PaymentState.PAID
+            && newStatus is OrderStatus.CONFIRMED or OrderStatus.SHIPPING or OrderStatus.DELIVERED)
+            throw new ConflictException("Cần xác nhận đã nhận tiền QR trước khi xử lý giao hàng.", "PAYMENT_REQUIRED");
         if (Status == newStatus)
         {
             return;
@@ -163,6 +173,16 @@ public class Order : AggregateRoot<long>
                 "INVALID_ORDER_STATUS");
         }
 
+        if (PaymentMethod == "QR")
+        {
+            if (PaymentStatus != PaymentState.PAID)
+                throw new ConflictException("Đơn QR chưa được xác nhận thanh toán.", "PAYMENT_REQUIRED");
+            if (collectedAmount != 0)
+                throw new ValidationException("collectedAmount", "Đơn QR đã trả trước, không thu thêm COD (số tiền thu khi giao phải bằng 0).");
+            ChangeStatus(OrderStatus.DELIVERED, note ?? "Giao hàng thành công, đơn đã thanh toán QR.", changedBy);
+            return;
+        }
+
         if (collectedAmount < TotalAmount)
         {
             throw new ValidationException(
@@ -172,6 +192,7 @@ public class Order : AggregateRoot<long>
 
         CollectedAmount = collectedAmount;
         CollectedAt = DateTimeOffset.UtcNow;
+        PaymentStatus = PaymentState.PAID;
 
         ChangeStatus(OrderStatus.DELIVERED, note ?? "Giao hàng thành công, đã thu tiền COD.", changedBy);
     }
@@ -196,6 +217,7 @@ public class Order : AggregateRoot<long>
             Status = OrderStatus.CANCELLED;
             CancelReason = reason.Trim();
             CancelledAt = DateTimeOffset.UtcNow;
+            MarkRefundPending();
             _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason, changedBy));
             Touch();
 
@@ -222,11 +244,12 @@ public class Order : AggregateRoot<long>
         Status = OrderStatus.CANCELLED;
         CancelReason = reason.Trim();
         CancelledAt = DateTimeOffset.UtcNow;
+        MarkRefundPending();
         _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason, changedBy));
         Touch();
 
         // Phát event để Inventory hoàn trả tồn kho (FR-09).
-        // Event được dispatch sau khi SaveChanges bởi OrderService.
+        // Event được lưu cùng đơn vào Outbox, worker xử lý sau commit.
         AddDomainEvent(new OrderCancelled(
             Id,
             CustomerId,
@@ -239,5 +262,45 @@ public class Order : AggregateRoot<long>
         Subtotal = _items.Sum(item => item.Subtotal);
         ShippingFee = Subtotal >= FreeShippingThreshold ? 0 : StandardShippingFee;
         TotalAmount = Subtotal + ShippingFee;
+    }
+
+    public void UseQrPayment(string bankName, string bankBin, string accountNumber, string accountName)
+    {
+        if (Id != 0 || Status != OrderStatus.PENDING)
+            throw new InvalidOperationException("Payment method must be selected when creating the order.");
+        PaymentMethod = "QR";
+        TransferReference = "PS" + Guid.NewGuid().ToString("N")[..20].ToUpperInvariant();
+        BankName = bankName.Trim();
+        BankBin = bankBin;
+        BankAccountNumber = accountNumber;
+        BankAccountName = accountName.Trim();
+    }
+
+    public void ConfirmBankTransfer(long amount)
+    {
+        if (PaymentMethod != "QR" || PaymentStatus != PaymentState.UNPAID || Status != OrderStatus.PENDING)
+            throw new ConflictException("Chỉ xác nhận thanh toán cho đơn QR đang chờ và chưa nhận tiền.", "INVALID_PAYMENT_STATUS");
+        if (amount != TotalAmount)
+            throw new ValidationException("amount", "Số tiền đối soát phải bằng tổng tiền đơn hàng. Giao dịch thiếu/thừa tiền cần được đối soát riêng.");
+        PaymentStatus = PaymentState.PAID;
+        CollectedAmount = amount;
+        CollectedAt = DateTimeOffset.UtcNow;
+        Touch();
+    }
+
+    public void ConfirmBankRefund(long amount)
+    {
+        if (PaymentMethod != "QR" || PaymentStatus != PaymentState.REFUND_PENDING || Status != OrderStatus.CANCELLED)
+            throw new ConflictException("Đơn không ở trạng thái chờ hoàn tiền QR.", "INVALID_PAYMENT_STATUS");
+        if (amount != CollectedAmount)
+            throw new ValidationException("amount", "Số tiền hoàn phải bằng số tiền đã nhận của đơn.");
+        PaymentStatus = PaymentState.REFUNDED;
+        Touch();
+    }
+
+    private void MarkRefundPending()
+    {
+        if (PaymentMethod == "QR" && PaymentStatus == PaymentState.PAID)
+            PaymentStatus = PaymentState.REFUND_PENDING;
     }
 }

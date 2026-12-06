@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using PhoneStore.Modules.Order.Application.Payments;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Contracts.Cart;
@@ -54,6 +56,7 @@ public class OrderService : IOrderService
     private readonly IFlashSaleContract _flashSaleContract;
     private readonly ICheckoutTransaction _transaction;
     private readonly IAuthorizationService _authorizationService;
+    private readonly BankTransferOptions _paymentOptions;
 
     public OrderService(
         IOrderRepository orderRepository,
@@ -62,7 +65,8 @@ public class OrderService : IOrderService
         IInventoryContract inventoryContract,
         IFlashSaleContract flashSaleContract,
         ICheckoutTransaction transaction,
-        IAuthorizationService authorizationService)
+        IAuthorizationService authorizationService,
+        IOptions<BankTransferOptions> paymentOptions)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
@@ -71,6 +75,7 @@ public class OrderService : IOrderService
         _flashSaleContract = flashSaleContract;
         _transaction = transaction;
         _authorizationService = authorizationService;
+        _paymentOptions = paymentOptions.Value;
     }
 
     /// <summary>
@@ -87,6 +92,10 @@ public class OrderService : IOrderService
         CheckoutRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (request.PaymentMethod is not ("COD" or "QR"))
+            throw new ValidationException("paymentMethod", "Phương thức thanh toán chỉ nhận COD hoặc QR.");
+        if (request.PaymentMethod == "QR" && (!_paymentOptions.Enabled || !_paymentOptions.IsValid()))
+            throw new ConflictException("Thanh toán QR chưa được cấu hình. Vui lòng chọn COD.", "QR_UNAVAILABLE");
         // Mã đơn có thể trùng khi hai checkout chạy song song (kiểm tra trước rồi mới
         // INSERT). Unique index chặn lại với lỗi 23505: transaction dùng chung rollback
         // toàn bộ (giỏ, đơn, tồn kho, flash sale) nên chỉ cần chạy lại với mã mới.
@@ -192,6 +201,14 @@ public class OrderService : IOrderService
             request.Note,
             itemDrafts,
             cart.CartId);
+
+        if (request.PaymentMethod == "QR")
+        {
+            if (order.TotalAmount > 9_999_999_999_999)
+                throw new ValidationException("paymentMethod", "Tổng tiền vượt giới hạn thanh toán QR.");
+            order.UseQrPayment(_paymentOptions.BankName, _paymentOptions.BankBin,
+                _paymentOptions.AccountNumber, _paymentOptions.AccountName);
+        }
 
         await _orderRepository.AddAsync(order, cancellationToken);
         await _orderRepository.SaveChangesAsync(cancellationToken);
@@ -356,7 +373,7 @@ public class OrderService : IOrderService
         var page = query.Page < 1 ? 1 : query.Page;
         var pageSize = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
 
-        var baseQuery = _orderRepository.QueryDelivered();
+        var baseQuery = _orderRepository.QueryDelivered().Where(order => order.PaymentMethod == "COD");
 
         if (query.FromDate.HasValue)
         {
@@ -476,7 +493,8 @@ public class OrderService : IOrderService
                     item.Quantity,
                     item.Subtotal))
                 .ToList(),
-            order.CreatedAt);
+            order.CreatedAt,
+            order.PaymentStatus.ToString());
     }
 
     private static OrderDetailDto ToDetailDto(OrderEntity order)
@@ -522,6 +540,7 @@ public class OrderService : IOrderService
                     history.ChangedAt,
                     history.ChangedBy))
                 .ToList(),
-            order.CreatedAt);
+            order.CreatedAt,
+            order.PaymentStatus.ToString());
     }
 }

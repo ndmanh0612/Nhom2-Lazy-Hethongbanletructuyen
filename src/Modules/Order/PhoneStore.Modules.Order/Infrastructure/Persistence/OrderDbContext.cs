@@ -11,6 +11,7 @@ public class OrderDbContext : DbContext
     public const string Schema = "ordering";
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<BankTransferReceipt> BankTransferReceipts => Set<BankTransferReceipt>();
 
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
@@ -53,6 +54,20 @@ public class OrderDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ConfigureAudit();
+        modelBuilder.Entity<BankTransferReceipt>(entity =>
+        {
+            entity.ToTable("bank_transfer_receipts", table =>
+            {
+                table.HasCheckConstraint("ck_bank_receipts_kind", "\"Kind\" IN ('PAYMENT', 'REFUND')");
+                table.HasCheckConstraint("ck_bank_receipts_amount", "\"Amount\" > 0");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Kind).HasMaxLength(20);
+            entity.Property(x => x.BankTransactionId).HasMaxLength(100);
+            entity.HasIndex(x => x.BankTransactionId).IsUnique();
+            entity.HasIndex(x => new { x.OrderId, x.Kind }).IsUnique();
+            entity.HasOne<OrderEntity>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<OutboxMessage>(entity =>
         {
             entity.ToTable("outbox_messages");
@@ -77,6 +92,15 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.CollectedAt);
             entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(e => e.PaymentMethod).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.PaymentStatus).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.TransferReference).HasMaxLength(25);
+            entity.Property(e => e.BankBin).HasMaxLength(6);
+            entity.Property(e => e.BankName).HasMaxLength(100);
+            entity.Property(e => e.BankAccountNumber).HasMaxLength(19);
+            entity.Property(e => e.BankAccountName).HasMaxLength(100);
+            entity.HasIndex(e => e.TransferReference).IsUnique();
+            // xmin is PostgreSQL's system version, so confirmation/cancellation races cannot lose a payment update.
+            entity.Property<uint>("xmin").IsRowVersion();
             entity.Property(e => e.ReceiverName).HasMaxLength(100).IsRequired();
             entity.Property(e => e.ReceiverPhone).HasMaxLength(20).IsRequired();
             entity.Property(e => e.ShippingAddress).HasMaxLength(500).IsRequired();
@@ -91,6 +115,9 @@ public class OrderDbContext : DbContext
             {
                 t.HasCheckConstraint("ck_orders_status", "\"Status\" IN ('PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'DELIVERY_FAILED', 'CANCELLED')");
                 t.HasCheckConstraint("ck_orders_amounts", "\"Subtotal\" >= 0 AND \"ShippingFee\" >= 0 AND \"TotalAmount\" >= 0");
+                t.HasCheckConstraint("ck_orders_payment_method", "\"PaymentMethod\" IN ('COD', 'QR')");
+                t.HasCheckConstraint("ck_orders_payment_status", "\"PaymentStatus\" IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')");
+                t.HasCheckConstraint("ck_orders_qr_account", "\"PaymentMethod\" <> 'QR' OR (\"TransferReference\" IS NOT NULL AND \"BankBin\" IS NOT NULL AND \"BankAccountNumber\" IS NOT NULL AND \"BankAccountName\" IS NOT NULL)");
             });
             entity.HasIndex(e => e.CartId);
             entity.HasIndex(e => new { e.Status, e.CreatedAt });
