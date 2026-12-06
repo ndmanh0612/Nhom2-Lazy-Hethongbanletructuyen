@@ -10,6 +10,12 @@ namespace PhoneStore.Modules.Order.Infrastructure.Repositories;
 public interface IOrderRepository
 {
     Task<OrderEntity?> GetByIdAsync(long orderId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lấy đơn hàng theo Id nhưng chỉ khi thuộc về khách hàng chỉ định — lọc ngay trong
+    /// câu SQL để không tải đơn của người khác vào bộ nhớ (trả null → API trả 404).
+    /// </summary>
+    Task<OrderEntity?> GetByIdForCustomerAsync(long orderId, long customerId, CancellationToken cancellationToken = default);
     Task<OrderEntity?> GetByOrderNumberAsync(string orderNumber, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrderEntity>> GetByCustomerAsync(long customerId, CancellationToken cancellationToken = default);
 
@@ -35,4 +41,10 @@ public interface IOrderRepository
     Task AddAsync(OrderEntity order, CancellationToken cancellationToken = default);
     void Remove(OrderEntity order);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bỏ theo dõi mọi entity đang track — dùng khi lưu đơn thất bại (vd. trùng mã đơn)
+    /// và cần thử lại với một đơn mới trong cùng DbContext.
+    /// </summary>
+    void ClearTracking();
 }

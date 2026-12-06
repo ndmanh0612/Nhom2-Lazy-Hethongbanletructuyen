@@ -173,10 +173,11 @@ public class OrderLifecycleTests : IAsyncLifetime
 
         var response = await otherClient.GetAsync($"/api/v1/orders/{orderId}");
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        // Trả 404 thay vì 403 để không lộ việc đơn hàng tồn tại (chống dò Id đơn).
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
-        payload.GetProperty("code").GetString().Should().Be("FORBIDDEN");
+        payload.GetProperty("code").GetString().Should().Be("ORDER_NOT_FOUND");
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public class OrderLifecycleTests : IAsyncLifetime
             new { reason = "Cố hủy đơn của người khác." },
             Json);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

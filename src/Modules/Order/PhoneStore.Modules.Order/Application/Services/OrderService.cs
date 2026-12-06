@@ -1,15 +1,21 @@
+using System.Security.Claims;
 using System.Transactions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.BuildingBlocks.Application;
+using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Contracts.Cart;
 using PhoneStore.BuildingBlocks.Contracts.Catalog;
 using PhoneStore.BuildingBlocks.Contracts.Inventory;
 using PhoneStore.BuildingBlocks.Contracts.Order;
 using PhoneStore.BuildingBlocks.Domain;
 using PhoneStore.BuildingBlocks.Exceptions;
+using PhoneStore.Modules.Order.Application.Authorization;
 using PhoneStore.Modules.Order.Application.DTOs;
 using PhoneStore.Modules.Order.Domain.Entities;
 using PhoneStore.Modules.Order.Domain.Enums;
+using PhoneStore.Modules.Order.Infrastructure.Persistence;
 using PhoneStore.Modules.Order.Infrastructure.Repositories;
 using OrderEntity = PhoneStore.Modules.Order.Domain.Entities.Order;
 
@@ -19,16 +25,19 @@ public interface IOrderService
 {
     Task<Result<OrderDto>> CheckoutAsync(long customerId, CheckoutRequest request, CancellationToken cancellationToken = default);
     Task<Result<PagedResult<OrderDto>>> GetOrdersAsync(long customerId, OrderFilterQuery query, CancellationToken cancellationToken = default);
-    Task<Result<OrderDetailDto>> GetOrderAsync(long orderId, long customerId, bool isStaff = false, CancellationToken cancellationToken = default);
-    Task<Result<OrderDetailDto>> CancelOrderAsync(long orderId, long customerId, CancelOrderRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Chi tiết đơn: khách chỉ thấy đơn của mình (khác → 404), nhân viên thấy mọi đơn.</summary>
+    Task<Result<OrderDetailDto>> GetOrderAsync(long orderId, ClaimsPrincipal user, CancellationToken cancellationToken = default);
 
-    // FR-10 (N2LHTBLTT-27): Xác nhận và giao hàng.
-    Task<Result<OrderDetailDto>> ConfirmOrderAsync(long orderId, ConfirmOrderRequest request, CancellationToken cancellationToken = default);
-    Task<Result<OrderDetailDto>> ShipOrderAsync(long orderId, ShipOrderRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Hủy đơn: chỉ chủ đơn; đơn của người khác trả 404.</summary>
+    Task<Result<OrderDetailDto>> CancelOrderAsync(long orderId, ClaimsPrincipal user, CancelOrderRequest request, CancellationToken cancellationToken = default);
+
+    // FR-10 (N2LHTBLTT-27): Xác nhận và giao hàng. actorId = nhân viên thao tác (lưu vào ChangedBy).
+    Task<Result<OrderDetailDto>> ConfirmOrderAsync(long orderId, long actorId, ConfirmOrderRequest request, CancellationToken cancellationToken = default);
+    Task<Result<OrderDetailDto>> ShipOrderAsync(long orderId, long actorId, ShipOrderRequest request, CancellationToken cancellationToken = default);
 
     // FR-11 (N2LHTBLTT-28): Giao thành công / thất bại.
-    Task<Result<OrderDetailDto>> DeliverOrderAsync(long orderId, DeliverOrderRequest request, CancellationToken cancellationToken = default);
-    Task<Result<OrderDetailDto>> FailDeliveryAsync(long orderId, DeliveryFailedRequest request, CancellationToken cancellationToken = default);
+    Task<Result<OrderDetailDto>> DeliverOrderAsync(long orderId, long actorId, DeliverOrderRequest request, CancellationToken cancellationToken = default);
+    Task<Result<OrderDetailDto>> FailDeliveryAsync(long orderId, long actorId, DeliveryFailedRequest request, CancellationToken cancellationToken = default);
 
     // FR-11: Danh sách đơn COD đã thu tiền.
     Task<Result<PagedResult<CodCollectionDto>>> GetCodCollectionsAsync(OrderFilterQuery query, CancellationToken cancellationToken = default);
@@ -36,12 +45,16 @@ public interface IOrderService
 
 public class OrderService : IOrderService
 {
+    /// <summary>Số lần thử sinh mã đơn mới khi INSERT bị trùng mã (lỗi 23505).</summary>
+    internal const int MaxOrderNumberAttempts = 3;
+
     private readonly IOrderRepository _orderRepository;
     private readonly ICartContract _cartContract;
     private readonly IProductPricingContract _pricingContract;
     private readonly IInventoryContract _inventoryContract;
     private readonly IFlashSaleContract _flashSaleContract;
     private readonly IDomainEventDispatcher _domainEventDispatcher;
+    private readonly IAuthorizationService _authorizationService;
 
     public OrderService(
         IOrderRepository orderRepository,
@@ -49,7 +62,8 @@ public class OrderService : IOrderService
         IProductPricingContract pricingContract,
         IInventoryContract inventoryContract,
         IFlashSaleContract flashSaleContract,
-        IDomainEventDispatcher domainEventDispatcher)
+        IDomainEventDispatcher domainEventDispatcher,
+        IAuthorizationService authorizationService)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
@@ -57,6 +71,7 @@ public class OrderService : IOrderService
         _inventoryContract = inventoryContract;
         _flashSaleContract = flashSaleContract;
         _domainEventDispatcher = domainEventDispatcher;
+        _authorizationService = authorizationService;
     }
 
     /// <summary>
@@ -123,8 +138,45 @@ public class OrderService : IOrderService
                 item.Quantity));
         }
 
-        var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
+        // Mã đơn có thể trùng khi hai checkout chạy song song (kiểm tra trước rồi mới
+        // INSERT). Unique index chặn lại với lỗi 23505 → rollback toàn bộ, sinh mã mới
+        // và thử lại; các bước sau (giữ kho, flash sale, giỏ) chưa kịp chạy.
+        for (var attempt = 1; ; attempt++)
+        {
+            var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
+            try
+            {
+                var order = await PlaceOrderAsync(
+                    orderNumber, customerId, request, cart.CartId, itemDrafts, flashItems, cancellationToken);
+                return Result.Success(ToDto(order));
+            }
+            catch (DbUpdateException exception) when (OrderNumberConflict.IsOrderNumberUniqueViolation(exception))
+            {
+                _orderRepository.ClearTracking();
+                if (attempt >= MaxOrderNumberAttempts)
+                {
+                    throw new ConflictException(
+                        "Hệ thống đang bận, không sinh được mã đơn hàng. Vui lòng thử lại.",
+                        "ORDER_NUMBER_CONFLICT");
+                }
+            }
+        }
+    }
 
+    /// <summary>
+    /// Phần ghi dữ liệu của checkout, chạy trong một TransactionScope: lưu đơn, giữ tồn kho,
+    /// giữ suất flash sale và đánh dấu giỏ đã chuyển thành đơn. Lỗi ở bất kỳ bước nào
+    /// (kể cả trùng mã đơn) đều rollback cả transaction.
+    /// </summary>
+    private async Task<OrderEntity> PlaceOrderAsync(
+        string orderNumber,
+        long customerId,
+        CheckoutRequest request,
+        long cartId,
+        IReadOnlyList<OrderItemDraft> itemDrafts,
+        IReadOnlyList<FlashSaleReserveItem> flashItems,
+        CancellationToken cancellationToken)
+    {
         using var transactionScope = new TransactionScope(
             TransactionScopeOption.Required,
             new TransactionOptions
@@ -150,7 +202,7 @@ public class OrderService : IOrderService
             request.ShippingAddress,
             request.Note,
             itemDrafts,
-            cart.CartId);
+            cartId);
 
         await _orderRepository.AddAsync(order, cancellationToken);
         await _orderRepository.SaveChangesAsync(cancellationToken);
@@ -174,11 +226,11 @@ public class OrderService : IOrderService
             }
         }
 
-        await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);
+        await _cartContract.MarkAsConvertedAsync(cartId, cancellationToken);
 
         transactionScope.Complete();
 
-        return Result.Success(ToDto(order));
+        return order;
     }
 
     /// <summary>
@@ -199,23 +251,12 @@ public class OrderService : IOrderService
 
     public async Task<Result<OrderDetailDto>> GetOrderAsync(
         long orderId,
-        long customerId,
-        bool isStaff = false,
+        ClaimsPrincipal user,
         CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdAsync(orderId, cancellationToken);
-        if (order is null)
-        {
-            throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
-        }
-
-        // N2LHTBLTT-27: nhan vien (STAFF/ADMIN) can xem don cua khach hang de thuc
-        // hien xac nhan / giao hang / thu tien COD.
-        if (!isStaff && order.CustomerId != customerId)
-        {
-            throw new ForbiddenException("Bạn không có quyền xem đơn hàng này.");
-        }
-
+        // N2LHTBLTT-27: nhân viên (STAFF/ADMIN) xem được đơn của khách để xác nhận /
+        // giao hàng / thu COD; khách chỉ xem đơn của mình.
+        var order = await LoadAuthorizedOrderAsync(orderId, user, OrderOperations.View, cancellationToken);
         return Result.Success(ToDetailDto(order));
     }
 
@@ -224,22 +265,13 @@ public class OrderService : IOrderService
     /// </summary>
     public async Task<Result<OrderDetailDto>> CancelOrderAsync(
         long orderId,
-        long customerId,
+        ClaimsPrincipal user,
         CancelOrderRequest request,
         CancellationToken cancellationToken = default)
     {
-        var order = await _orderRepository.GetByIdAsync(orderId, cancellationToken);
-        if (order is null)
-        {
-            throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
-        }
+        var order = await LoadAuthorizedOrderAsync(orderId, user, OrderOperations.Cancel, cancellationToken);
 
-        if (order.CustomerId != customerId)
-        {
-            throw new ForbiddenException("Bạn không có quyền hủy đơn hàng này.");
-        }
-
-        order.Cancel(request.Reason);
+        order.Cancel(request.Reason, order.CustomerId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
         // Dispatch event sau khi đã commit dữ liệu đơn hàng.
@@ -255,6 +287,7 @@ public class OrderService : IOrderService
 
     public async Task<Result<OrderDetailDto>> ConfirmOrderAsync(
         long orderId,
+        long actorId,
         ConfirmOrderRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -264,7 +297,7 @@ public class OrderService : IOrderService
             throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
         }
 
-        order.Confirm(request.Note);
+        order.Confirm(request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
         return Result.Success(ToDetailDto(order));
@@ -272,6 +305,7 @@ public class OrderService : IOrderService
 
     public async Task<Result<OrderDetailDto>> ShipOrderAsync(
         long orderId,
+        long actorId,
         ShipOrderRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -281,7 +315,7 @@ public class OrderService : IOrderService
             throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
         }
 
-        order.Ship(request.Carrier, request.TrackingNumber, request.Note);
+        order.Ship(request.Carrier, request.TrackingNumber, request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
         return Result.Success(ToDetailDto(order));
@@ -293,6 +327,7 @@ public class OrderService : IOrderService
 
     public async Task<Result<OrderDetailDto>> DeliverOrderAsync(
         long orderId,
+        long actorId,
         DeliverOrderRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -302,7 +337,7 @@ public class OrderService : IOrderService
             throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
         }
 
-        order.Deliver(request.CollectedAmount, request.Note);
+        order.Deliver(request.CollectedAmount, request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
         return Result.Success(ToDetailDto(order));
@@ -310,6 +345,7 @@ public class OrderService : IOrderService
 
     public async Task<Result<OrderDetailDto>> FailDeliveryAsync(
         long orderId,
+        long actorId,
         DeliveryFailedRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -319,7 +355,7 @@ public class OrderService : IOrderService
             throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
         }
 
-        order.MarkDeliveryFailed(request.Reason, request.CancelOrder);
+        order.MarkDeliveryFailed(request.Reason, request.CancelOrder, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
         // Nếu đơn bị huỷ do giao thất bại thì phải hoàn tồn kho.
@@ -369,6 +405,44 @@ public class OrderService : IOrderService
             .ToList();
 
         return Result.Success(PagedResult<CodCollectionDto>.Create(dtos, page, pageSize, totalCount));
+    }
+
+    /// <summary>
+    /// Tải đơn trong phạm vi người dùng được phép rồi kiểm quyền thao tác qua
+    /// <see cref="OrderAccessHandler"/>:
+    /// - nhân viên (policy RequireStaff) tải theo Id;
+    /// - khách hàng chỉ tải đơn có CustomerId của mình (lọc ngay trong SQL).
+    /// Không thấy đơn hoặc không đủ quyền đều trả 404 để không lộ đơn của người khác.
+    /// </summary>
+    private async Task<OrderEntity> LoadAuthorizedOrderAsync(
+        long orderId,
+        ClaimsPrincipal user,
+        OperationAuthorizationRequirement operation,
+        CancellationToken cancellationToken)
+    {
+        var userId = OrderAccessHandler.GetUserId(user)
+            ?? throw new UnauthorizedException("Vui lòng đăng nhập để sử dụng chức năng này.");
+
+        var isStaff = (await _authorizationService.AuthorizeAsync(user, AuthorizationPolicies.RequireStaff)).Succeeded;
+
+        var order = isStaff
+            ? await _orderRepository.GetByIdAsync(orderId, cancellationToken)
+            : await _orderRepository.GetByIdForCustomerAsync(orderId, userId, cancellationToken);
+
+        if (order is not null)
+        {
+            var access = await _authorizationService.AuthorizeAsync(
+                user,
+                new OrderAccessResource(order.Id, order.CustomerId),
+                operation);
+
+            if (access.Succeeded)
+            {
+                return order;
+            }
+        }
+
+        throw new NotFoundException("Không tìm thấy đơn hàng.", "ORDER_NOT_FOUND");
     }
 
     private async Task<string> GenerateOrderNumberAsync(CancellationToken cancellationToken)
@@ -461,7 +535,8 @@ public class OrderService : IOrderService
                     history.FromStatus?.ToString(),
                     history.ToStatus.ToString(),
                     history.Note,
-                    history.ChangedAt))
+                    history.ChangedAt,
+                    history.ChangedBy))
                 .ToList(),
             order.CreatedAt);
     }

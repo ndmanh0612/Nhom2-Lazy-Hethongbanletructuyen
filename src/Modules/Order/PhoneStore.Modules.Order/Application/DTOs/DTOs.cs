@@ -16,7 +16,8 @@ public record OrderStatusHistoryDto(
     string? FromStatus,
     string ToStatus,
     string? Note,
-    DateTimeOffset ChangedAt);
+    DateTimeOffset ChangedAt,
+    long? ChangedBy = null);
 
 public record OrderDto(
     long Id,

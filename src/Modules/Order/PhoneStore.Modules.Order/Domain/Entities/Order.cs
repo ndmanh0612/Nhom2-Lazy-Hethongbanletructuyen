@@ -89,11 +89,11 @@ public class Order : AggregateRoot<long>
         }
 
         order.RecalculateTotals();
-        order._statusHistories.Add(OrderStatusHistory.Create(order, null, OrderStatus.PENDING, "Đơn hàng được tạo từ giỏ hàng."));
+        order._statusHistories.Add(OrderStatusHistory.Create(order, null, OrderStatus.PENDING, "Đơn hàng được tạo từ giỏ hàng.", customerId));
         return order;
     }
 
-    public void ChangeStatus(OrderStatus newStatus, string? note = null)
+    public void ChangeStatus(OrderStatus newStatus, string? note = null, long? changedBy = null)
     {
         if (Status == newStatus)
         {
@@ -107,7 +107,7 @@ public class Order : AggregateRoot<long>
 
         var previousStatus = Status;
         Status = newStatus;
-        _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, newStatus, note));
+        _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, newStatus, note, changedBy));
 
         if (newStatus == OrderStatus.DELIVERED)
         {
@@ -120,7 +120,7 @@ public class Order : AggregateRoot<long>
     /// <summary>
     /// FR-10 (N2LHTBLTT-27): Xác nhận đơn — chuyển PENDING → CONFIRMED.
     /// </summary>
-    public void Confirm(string? note)
+    public void Confirm(string? note, long? changedBy = null)
     {
         if (Status != OrderStatus.PENDING)
         {
@@ -129,13 +129,13 @@ public class Order : AggregateRoot<long>
                 "INVALID_ORDER_STATUS");
         }
 
-        ChangeStatus(OrderStatus.CONFIRMED, note ?? "Đơn hàng đã được xác nhận.");
+        ChangeStatus(OrderStatus.CONFIRMED, note ?? "Đơn hàng đã được xác nhận.", changedBy);
     }
 
     /// <summary>
     /// FR-10 (N2LHTBLTT-27): Bàn giao vận chuyển — chuyển CONFIRMED → SHIPPING.
     /// </summary>
-    public void Ship(string? carrier, string? trackingNumber, string? note)
+    public void Ship(string? carrier, string? trackingNumber, string? note, long? changedBy = null)
     {
         if (Status != OrderStatus.CONFIRMED)
         {
@@ -147,14 +147,14 @@ public class Order : AggregateRoot<long>
         Carrier = string.IsNullOrWhiteSpace(carrier) ? null : carrier.Trim();
         TrackingNumber = string.IsNullOrWhiteSpace(trackingNumber) ? null : trackingNumber.Trim();
 
-        ChangeStatus(OrderStatus.SHIPPING, note ?? "Đơn hàng đã được bàn giao cho đơn vị vận chuyển.");
+        ChangeStatus(OrderStatus.SHIPPING, note ?? "Đơn hàng đã được bàn giao cho đơn vị vận chuyển.", changedBy);
     }
 
     /// <summary>
     /// FR-11 (N2LHTBLTT-28): Giao hàng thành công và thu tiền COD.
     /// Chuyển SHIPPING → DELIVERED.
     /// </summary>
-    public void Deliver(long collectedAmount, string? note)
+    public void Deliver(long collectedAmount, string? note, long? changedBy = null)
     {
         if (Status != OrderStatus.SHIPPING)
         {
@@ -173,14 +173,14 @@ public class Order : AggregateRoot<long>
         CollectedAmount = collectedAmount;
         CollectedAt = DateTimeOffset.UtcNow;
 
-        ChangeStatus(OrderStatus.DELIVERED, note ?? "Giao hàng thành công, đã thu tiền COD.");
+        ChangeStatus(OrderStatus.DELIVERED, note ?? "Giao hàng thành công, đã thu tiền COD.", changedBy);
     }
 
     /// <summary>
     /// FR-11 (N2LHTBLTT-28): Giao hàng thất bại.
     /// Đơn chuyển sang DELIVERY_FAILED, hoặc bị huỷ nếu không giao lại được.
     /// </summary>
-    public void MarkDeliveryFailed(string reason, bool cancelOrder)
+    public void MarkDeliveryFailed(string reason, bool cancelOrder, long? changedBy = null)
     {
         if (Status != OrderStatus.SHIPPING)
         {
@@ -196,7 +196,7 @@ public class Order : AggregateRoot<long>
             Status = OrderStatus.CANCELLED;
             CancelReason = reason.Trim();
             CancelledAt = DateTimeOffset.UtcNow;
-            _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason));
+            _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason, changedBy));
             Touch();
 
             AddDomainEvent(new OrderCancelled(
@@ -208,10 +208,10 @@ public class Order : AggregateRoot<long>
             return;
         }
 
-        ChangeStatus(OrderStatus.DELIVERY_FAILED, reason.Trim());
+        ChangeStatus(OrderStatus.DELIVERY_FAILED, reason.Trim(), changedBy);
     }
 
-    public void Cancel(string reason)
+    public void Cancel(string reason, long? changedBy = null)
     {
         if (Status != OrderStatus.PENDING && Status != OrderStatus.CONFIRMED)
         {
@@ -222,7 +222,7 @@ public class Order : AggregateRoot<long>
         Status = OrderStatus.CANCELLED;
         CancelReason = reason.Trim();
         CancelledAt = DateTimeOffset.UtcNow;
-        _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason));
+        _statusHistories.Add(OrderStatusHistory.Create(this, previousStatus, OrderStatus.CANCELLED, CancelReason, changedBy));
         Touch();
 
         // Phát event để Inventory hoàn trả tồn kho (FR-09).
