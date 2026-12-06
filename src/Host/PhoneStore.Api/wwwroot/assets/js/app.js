@@ -60,7 +60,6 @@ const App = (() => {
             '/lien-he': ['Liên hệ', 'Tổng đài 1800 1234 hoạt động 08:00 - 21:30. Email: cskh@phonestore.vn. Trụ sở: 123 Nguyễn Trãi, Quận 1, TP. Hồ Chí Minh.'],
             '/tuy-dung': ['Tuyển dụng', 'Chúng tôi đang cần nhân viên bán hàng, nhân viên kho và kỹ thuật viên. Gửi CV về cskh@phonestore.vn để ứng tuyển.'],
             '/huong-dan': null,
-            '/thanh-toan': null,
             '/van-chuyen': null,
             '/bao-hanh': null,
             '/doi-tra': null

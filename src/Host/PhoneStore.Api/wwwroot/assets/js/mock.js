@@ -62,12 +62,12 @@ const Mock = (() => {
         },
         'thanh-toan': {
             title: 'Phương thức thanh toán',
-            intro: 'Hiện hệ thống hỗ trợ thanh toán COD. Các cổng thanh toán điện tử và trả góp được mô phỏng trên giao diện.',
+            intro: 'Bạn có thể chọn COD hoặc chuyển khoản QR khi đặt hàng. Các lựa chọn hiện có được hiển thị tại bước thanh toán.',
             steps: [
-                { title: 'COD (thanh toán khi nhận hàng)', body: 'Bạn kiểm tra sản phẩm và thanh toán cho shipper. Phí vận chuyển miễn phí với đơn từ 500.000đ trở lên.' },
-                { title: 'Ví điện tử (MoMo, ZaloPay, VNPay)', body: 'Thanh toán online qua mã QR, xác nhận bằng OTP. Đơn được chuyển sang xác nhận ngay.' },
-                { title: 'Thẻ quốc tế Visa/Mastercard', body: 'Thanh toán trực tiếp trên website, không cần thẻ tín dụng.' },
-                { title: 'Trả góp 0%', body: 'Áp dụng với đơn từ 3 triệu đồng. Xem thông tin từng ngân hàng tại trang Trả góp.' }
+                { title: 'COD (thanh toán khi nhận hàng)', body: 'Thanh toán cho nhân viên giao hàng khi nhận sản phẩm. Đơn từ 10.000.000đ được miễn phí vận chuyển; đơn nhỏ hơn có phí 30.000đ.' },
+                { title: 'Chuyển khoản QR', body: 'Quét mã tại chi tiết đơn, kiểm tra người nhận và chuyển đúng số tiền, đúng nội dung. Nhân viên kiểm tra sao kê rồi xác nhận; chỉ quét mã chưa có nghĩa là đã thanh toán.' },
+                { title: 'Theo dõi thanh toán', body: 'Mở chi tiết đơn và chọn Kiểm tra trạng thái. Đơn QR được xác nhận và giao hàng sau khi tiền đã được đối soát.' },
+                { title: 'Hủy đơn và hoàn tiền', body: 'Đơn QR đã trả tiền nếu hủy sẽ chuyển sang Chờ hoàn tiền. Nhân viên thực hiện hoàn tiền qua ngân hàng và ghi nhận mã giao dịch sau khi hoàn tất.' }
             ]
         },
         'van-chuyen': {

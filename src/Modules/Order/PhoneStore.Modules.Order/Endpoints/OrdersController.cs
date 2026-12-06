@@ -131,7 +131,7 @@ public class OrdersController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _orderService.DeliverOrderAsync(orderId, RequireUserId(), request, cancellationToken);
-        return Ok(ApiResponse<OrderDetailDto>.Ok(result.Value, "Giao hàng thành công, đã thu tiền COD."));
+        return Ok(ApiResponse<OrderDetailDto>.Ok(result.Value, "Đã ghi nhận giao hàng thành công."));
     }
 
     /// <summary>

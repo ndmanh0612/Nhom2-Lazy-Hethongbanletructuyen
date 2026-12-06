@@ -254,3 +254,47 @@ HTTPS và đặt cookie đăng nhập/CSRF với cờ `Secure`.
 | `ERR_TOO_MANY_REDIRECTS` | Đổi `NGINX_CONF=nginx.conf` rồi `up -d` lại |
 | Lỗi 502 / 1033 trên Cloudflare | `docker logs phonestore-cloudflared`; kiểm tra service là `http://web:80` |
 | Đăng nhập lỗi 401/CSRF | `PUBLIC_ORIGIN` phải đúng `https://<domain>` |
+
+
+## 11. Thanh toán QR chuyển khoản (đối soát thủ công)
+
+Khách chọn COD hoặc QR tại checkout. QR được tạo cục bộ theo NAPAS247/VietQR bằng QRCoder;
+không gửi số tài khoản, mã đơn hoặc số tiền đến dịch vụ tạo ảnh bên ngoài.
+Cấu hình riêng trong `docker/env.prod` (không commit thông tin tài khoản thật):
+
+```dotenv
+QR_PAYMENT_ENABLED=true
+QR_BANK_BIN=970422
+QR_BANK_NAME=MB Bank
+QR_BANK_ACCOUNT_NUMBER=<so tai khoan nhan tien>
+QR_BANK_ACCOUNT_NAME=<ten chu tai khoan>
+```
+
+Mã BIN MB Bank là `970422`; danh mục tham khảo: https://api.vietqr.io/v2/banks.
+Khởi động sẽ kiểm tra cấu hình nếu bật QR; COD vẫn hoạt động khi QR tắt.
+Mỗi đơn lưu snapshot tài khoản nhận và nội dung chuyển khoản riêng. Thay cấu hình chỉ áp dụng
+cho đơn mới; cần giải quyết các đơn QR đang chờ trước khi ngừng dùng tài khoản cũ.
+
+- CUSTOMER: chọn QR, mở chi tiết đơn để quét và kiểm tra trạng thái. Khách không được tự đánh dấu đã trả tiền.
+- STAFF/ADMIN: **Tài khoản → khu vực nhân viên → Đối soát thanh toán QR → Xem / đối soát**.
+  Kiểm tra khoản nhận trên sao kê, nhập mã giao dịch và số tiền thực tế rồi xác nhận.
+  Số tiền phải đúng tổng đơn; khoản thiếu/thừa cần xử lý đối soát riêng.
+- QR chưa trả tiền không được xác nhận/giao hàng. Khi giao đơn QR đã trả trước, `collectedAmount=0`;
+  tiền đã nhận được giữ nguyên và không tính vào danh sách thu COD.
+- Hủy đơn QR đã trả tiền: `REFUND_PENDING`. Nhân viên hoàn tiền tại ngân hàng trước,
+  sau đó nhập mã giao dịch hoàn và xác nhận trong cùng trang chi tiết. API chỉ ghi nhận đối soát,
+  không thực hiện chuyển tiền. `REFUNDED` không được hoàn lại lần nữa.
+- Mã giao dịch ngân hàng là duy nhất cho toàn bộ phiếu nhận/hoàn; retry cùng đơn, loại, số tiền
+  và mã giao dịch trả lại kết quả hiện tại. Các thay đổi và phiếu đối soát được ghi Audit cùng transaction.
+- Doanh thu QR chỉ được ghi nhận sau khi giao thành công, theo ngày giao; tiền trả trước chưa giao không tính doanh thu.
+
+API: `GET /api/v1/orders/payment-options`, `GET /api/v1/orders/{id}/payment`,
+`GET /api/v1/admin/orders/qr-payments?status=UNPAID&page=1&pageSize=20`,
+`POST /api/v1/orders/{id}/payment/confirm`, `POST /api/v1/orders/{id}/payment/refund`.
+Hai API POST nhận `{ "amount": 1000000, "bankTransactionId": "MA_GIAO_DICH_THUC_TE" }`.
+Chỉ STAFF/ADMIN được gọi. PaymentStatus: `UNPAID`, `PAID`, `REFUND_PENDING`, `REFUNDED`.
+
+Migration `AddQrBankPayments` giữ dữ liệu cũ và đánh dấu các đơn COD đã giao là PAID.
+Backup DB trước khi nâng cấp. Không tự động gỡ migration/restore DB khi còn nhận giao dịch mới.
+Mẫu xác thực tài khoản và tài liệu QR tham khảo:
+https://github.com/vietqr-io/vietqr-api và https://github.com/Shane32/QRCoder.
