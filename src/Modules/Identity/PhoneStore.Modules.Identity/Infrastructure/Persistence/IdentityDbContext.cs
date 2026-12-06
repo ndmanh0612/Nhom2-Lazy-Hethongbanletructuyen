@@ -32,6 +32,7 @@ public class IdentityDbContext : DbContext
             entity.Property(e => e.Phone).HasMaxLength(20);
             entity.Property(e => e.Role).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.Property(e => e.FailedLoginCount).HasDefaultValue(0);
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").IsRequired();
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Exceptions;
@@ -16,6 +17,7 @@ namespace PhoneStore.Modules.Identity.Endpoints;
 [ApiController]
 [Route("api/v1/me")]
 [Authorize(Policy = AuthorizationPolicies.RequireAuthenticated)]
+[EnableRateLimiting(IdentityRateLimitPolicies.Identity)]
 public class MeController : ControllerBase
 {
     private readonly IIdentityService _identityService;

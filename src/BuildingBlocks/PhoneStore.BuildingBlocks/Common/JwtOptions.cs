@@ -22,7 +22,7 @@ public class JwtOptions
     public string SigningKey { get; set; } = string.Empty;
 
     /// <summary>Thời hạn access token (phút).</summary>
-    public int AccessTokenMinutes { get; set; } = 30;
+    public int AccessTokenMinutes { get; set; } = 15;
 
     /// <summary>Thời hạn refresh token (ngày).</summary>
     public int RefreshTokenDays { get; set; } = 7;

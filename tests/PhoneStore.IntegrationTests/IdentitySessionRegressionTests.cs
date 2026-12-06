@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -5,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
@@ -35,6 +37,38 @@ public class IdentitySessionRegressionTests
     }
 
     [Fact]
+    public async Task Session_read_started_before_logout_cannot_cache_the_old_result_after_logout()
+    {
+        var email = AuthTestHelper.NewEmail();
+        using var client = await AuthTestHelper.CreateAuthenticatedCustomerAsync(_factory, email);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var userId = await db.Users.Where(user => user.Email == email).Select(user => user.Id).SingleAsync();
+        var sid = await db.RefreshTokens.Where(token => token.UserId == userId).Select(token => token.TokenHash).SingleAsync();
+        var pause = new PauseFirstRead();
+        await using var reader = new IdentityDbContext(new DbContextOptionsBuilder<IdentityDbContext>()
+            .UseNpgsql(db.Database.GetConnectionString()).AddInterceptors(pause).Options);
+        var store = new RefreshTokenStore(reader, scope.ServiceProvider.GetRequiredService<SessionValidationCache>(),
+            scope.ServiceProvider.GetRequiredService<TimeProvider>());
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var validation = store.IsActiveAsync(sid, userId, AppRoles.Customer, timeout.Token);
+        try
+        {
+            await pause.ReadComplete.Task.WaitAsync(timeout.Token);
+            using var logout = await client.PostAsJsonAsync("/api/v1/auth/logout", new { }, Json, timeout.Token);
+            logout.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            pause.Resume.TrySetResult();
+        }
+
+        (await validation).Should().BeFalse();
+        (await client.GetAsync("/api/v1/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task Logout_does_not_revoke_other_devices()
     {
         var email = AuthTestHelper.NewEmail();
@@ -51,8 +85,10 @@ public class IdentitySessionRegressionTests
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
-        var store = new RefreshTokenStore(db);
-        var service = new IdentityService(db, hasher, new FailingTokenService(), store);
+        var service = new IdentityService(db, hasher, new FailingTokenService(),
+            scope.ServiceProvider.GetRequiredService<IRefreshTokenStore>(),
+            scope.ServiceProvider.GetRequiredService<SessionValidationCache>(),
+            scope.ServiceProvider.GetRequiredService<TimeProvider>());
         var email = AuthTestHelper.NewEmail();
 
         var action = () => service.RegisterAsync(new RegisterRequest(email, "Pass@123", "Transaction Test", null));
@@ -75,7 +111,9 @@ public class IdentitySessionRegressionTests
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var service = new IdentityService(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
-            new FailingTokenService(), new RefreshTokenStore(db));
+            new FailingTokenService(), scope.ServiceProvider.GetRequiredService<IRefreshTokenStore>(),
+            scope.ServiceProvider.GetRequiredService<SessionValidationCache>(),
+            scope.ServiceProvider.GetRequiredService<TimeProvider>());
 
         var action = () => service.RefreshAsync(raw);
         await action.Should().ThrowAsync<InvalidOperationException>();
@@ -258,6 +296,7 @@ public class IdentitySessionRegressionTests
         using var second = await AuthTestHelper.CreateAuthenticatedClientAsync(_factory, email, "Staff@123");
         var profile = await (await first.GetAsync("/api/v1/me")).Content.ReadFromJsonAsync<JsonElement>(Json);
         var userId = profile.GetProperty("data").GetProperty("id").GetInt64();
+        (await second.GetAsync("/api/v1/me")).StatusCode.Should().Be(HttpStatusCode.OK);
         using var admin = await AuthTestHelper.CreateAuthenticatedAdminAsync(_factory);
 
         using var response = action switch
@@ -284,5 +323,22 @@ public class IdentitySessionRegressionTests
     {
         public Task<TokenPair> CreateTokenPairAsync(long userId, string email, string role, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("Forced token persistence failure for regression test.");
+    }
+
+    private sealed class PauseFirstRead : DbCommandInterceptor
+    {
+        internal TaskCompletionSource ReadComplete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData,
+            DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (ReadComplete.TrySetResult())
+            {
+                await Resume.Task.WaitAsync(cancellationToken);
+            }
+
+            return result;
+        }
     }
 }
