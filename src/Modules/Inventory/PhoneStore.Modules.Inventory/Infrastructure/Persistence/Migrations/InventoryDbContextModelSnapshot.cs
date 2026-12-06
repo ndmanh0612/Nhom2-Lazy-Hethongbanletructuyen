@@ -110,6 +110,16 @@ namespace PhoneStore.Modules.Inventory.Infrastructure.Persistence.Migrations
 
                     b.ToTable("stock_movements", "inventory");
                 });
+
+            modelBuilder.Entity("PhoneStore.Modules.Inventory.Infrastructure.Persistence.RestoredOrder", b =>
+                {
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrderId");
+
+                    b.ToTable("restored_orders", "inventory");
+                });
 #pragma warning restore 612, 618
         }
     }

@@ -52,6 +52,7 @@ services:
       Authentication__RefreshTokenDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
+      ReverseProxy__KnownNetworks__0: "172.30.42.0/24"
       Swagger__Enabled: "true"
       Cors__AllowedOrigins__0: ${PUBLIC_ORIGIN:-http://localhost}
     expose:
@@ -78,3 +79,6 @@ volumes:
 networks:
   phonestore-net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24

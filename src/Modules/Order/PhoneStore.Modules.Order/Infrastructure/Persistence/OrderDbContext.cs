@@ -1,3 +1,5 @@
+using PhoneStore.BuildingBlocks.Contracts.Order;
+using PhoneStore.BuildingBlocks.Infrastructure.Audit;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Order.Domain.Entities;
 using OrderEntity = PhoneStore.Modules.Order.Domain.Entities.Order;
@@ -8,6 +10,8 @@ public class OrderDbContext : DbContext
 {
     public const string Schema = "ordering";
 
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
@@ -16,10 +20,49 @@ public class OrderDbContext : DbContext
     {
     }
 
+    private OrderEntity[] EnqueueCancellationEvents()
+    {
+        var aggregates = ChangeTracker.Entries<OrderEntity>().Select(x => x.Entity)
+            .Where(x => x.DomainEvents.Count > 0).ToArray();
+        foreach (var notification in aggregates.SelectMany(x => x.DomainEvents).OfType<OrderCancelled>())
+        {
+            if (!OutboxMessages.Local.Any(x => x.OrderId == notification.OrderId && x.EventType == nameof(OrderCancelled)))
+                OutboxMessages.Add(OutboxMessage.From(notification));
+        }
+        return aggregates;
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var aggregates = EnqueueCancellationEvents();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        foreach (var aggregate in aggregates) aggregate.ClearDomainEvents();
+        return result;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var aggregates = EnqueueCancellationEvents();
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        foreach (var aggregate in aggregates) aggregate.ClearDomainEvents();
+        return result;
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ConfigureAudit();
+        modelBuilder.Entity<OutboxMessage>(entity =>
+        {
+            entity.ToTable("outbox_messages");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.EventType).HasMaxLength(100);
+            entity.Property(x => x.Payload).HasColumnType("jsonb");
+            entity.Property(x => x.LastError).HasMaxLength(200);
+            entity.HasIndex(x => new { x.OrderId, x.EventType }).IsUnique();
+            entity.HasIndex(x => new { x.NextAttemptAt, x.OccurredAt }).HasFilter("\"ProcessedAt\" IS NULL");
+        });
 
         modelBuilder.Entity<OrderEntity>(entity =>
         {

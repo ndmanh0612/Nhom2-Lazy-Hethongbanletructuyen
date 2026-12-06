@@ -1,3 +1,8 @@
+using Serilog;
+using Serilog.Formatting.Compact;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using PhoneStore.BuildingBlocks.Infrastructure.Audit;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Identity.Infrastructure.Persistence;
@@ -19,6 +24,16 @@ using PhoneStore.Modules.Inventory;
 using PhoneStore.Modules.Order;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseSerilog((context, logger) => logger
+    .ReadFrom.Configuration(context.Configuration)
+    .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
+    .Enrich.FromLogContext()
+    .WriteTo.Console(new RenderedCompactJsonFormatter()));
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService("PhoneStore.Api"))
+    .WithMetrics(metrics => metrics.AddAspNetCoreInstrumentation()
+        .AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel")
+        .AddPrometheusExporter());
 
 if (!builder.Environment.IsDevelopment()
     && builder.Configuration.GetValue<bool>("Authentication:AllowDevelopmentSigningKey"))
@@ -76,20 +91,13 @@ builder.Services.AddCors(options =>
     });
 });
 
-// N2LHTBLTT-41: Hỗ trợ chạy sau reverse proxy (nginx / traefik / cloud load balancer).
-// ForwardedHeaders phải được đăng ký trước khi pipeline dựng, nếu không
-// scheme/host gốc sẽ bị sai và cookie Secure + CORS origin sẽ không khớp.
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedProxyHeaders(builder.Configuration);
 
 var app = builder.Build();
 
-// N2LHTBLTT-41: Áp dụng header do proxy chuyển tiếp (X-Forwarded-Proto/Host).
+// Chỉ nhận X-Forwarded-For/Proto từ mạng proxy được cấu hình.
 app.UseForwardedHeaders();
+app.UseSerilogRequestLogging();
 
 // N2LHTBLTT-40: Seed dữ liệu tối thiểu cho môi trường local (idempotent).
 // N2LHTBLTT-41: Môi trường Production dùng cờ cấu hình để bật/tắt migration và seed,
@@ -101,6 +109,7 @@ if (autoMigrate)
 {
     using var scope = app.Services.CreateScope();
     var services = scope.ServiceProvider;
+    await services.GetRequiredService<AuditDbContext>().Database.MigrateAsync();
     await services.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
     await services.GetRequiredService<CatalogDbContext>().Database.MigrateAsync();
     await services.GetRequiredService<CartDbContext>().Database.MigrateAsync();
@@ -160,8 +169,10 @@ app.MapGet("/health", () => Results.Ok(new
     timestamp = DateTimeOffset.UtcNow,
     architecture = "Modular Monolith (.NET 10)",
     modules = new[] { "Identity", "Catalog", "Cart", "Order", "Inventory" }
-}));
+})).AllowAnonymous();
 
+app.MapPrometheusScrapingEndpoint("/metrics")
+    .RequireAuthorization(AuthorizationPolicies.RequireAdmin);
 app.MapControllers();
 
 // N2LHTBLTT-41: Fallback SPA — mọi đường dẫn không phải API/static đều trả index.html
@@ -183,7 +194,7 @@ app.MapFallback(async context =>
 
     context.Response.ContentType = "text/html; charset=utf-8";
     await context.Response.SendFileAsync(indexFile);
-});
+}).AllowAnonymous();
 
 app.Run();
 

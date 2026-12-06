@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,11 +12,7 @@ public static class CatalogModuleRegistration
 {
     public static IServiceCollection AddCatalogModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection") 
-            ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
-
-        services.AddDbContext<CatalogDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", CatalogDbContext.Schema)));
+        services.AddPhoneStoreDbContext<CatalogDbContext>(CatalogDbContext.Schema);
 
         services.AddScoped<ICatalogService, CatalogService>();
         services.AddScoped<IProductPricingContract, ProductPricingContract>();

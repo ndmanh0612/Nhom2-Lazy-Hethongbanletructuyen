@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,11 +14,7 @@ public static class IdentityModuleRegistration
 {
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
-
-        services.AddDbContext<IdentityDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", IdentityDbContext.Schema)));
+        services.AddPhoneStoreDbContext<IdentityDbContext>(IdentityDbContext.Schema);
 
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
 

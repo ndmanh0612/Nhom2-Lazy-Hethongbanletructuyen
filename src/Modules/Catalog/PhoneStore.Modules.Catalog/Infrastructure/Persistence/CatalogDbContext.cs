@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Audit;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Catalog.Domain.Entities;
 
@@ -21,6 +22,7 @@ public class CatalogDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ConfigureAudit();
 
         modelBuilder.Entity<Category>(entity =>
         {

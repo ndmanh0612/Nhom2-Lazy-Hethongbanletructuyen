@@ -13,6 +13,9 @@ public static class DatabaseMigrator
     public static async Task MigrateAsync(string connectionString)
     {
         var services = new ServiceCollection();
+        services.AddDbContext<PhoneStore.BuildingBlocks.Infrastructure.Audit.AuditDbContext>(
+            options => options.UseNpgsql(connectionString,
+                x => x.MigrationsHistoryTable("__EFMigrationsHistory", "audit")));
 
         services.AddDbContext<PhoneStore.Modules.Identity.Infrastructure.Persistence.IdentityDbContext>(
             options => options.UseNpgsql(connectionString,
@@ -36,6 +39,7 @@ public static class DatabaseMigrator
 
         await using var provider = services.BuildServiceProvider();
 
+        await MigrateAsync<PhoneStore.BuildingBlocks.Infrastructure.Audit.AuditDbContext>(provider);
         await MigrateAsync<PhoneStore.Modules.Identity.Infrastructure.Persistence.IdentityDbContext>(provider);
         await MigrateAsync<PhoneStore.Modules.Catalog.Infrastructure.Persistence.CatalogDbContext>(provider);
         await MigrateAsync<PhoneStore.Modules.Cart.Infrastructure.Persistence.CartDbContext>(provider);

@@ -93,6 +93,7 @@ public class StockRestoreOnCancelTests : IAsyncLifetime
 
     private async Task<int> GetStockAsync(long productVariantId)
     {
+        await OutboxTestHelper.WaitForPendingAsync(_factory);
         using var scope = _factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider
             .GetRequiredService<PhoneStore.Modules.Inventory.Infrastructure.Persistence.InventoryDbContext>();

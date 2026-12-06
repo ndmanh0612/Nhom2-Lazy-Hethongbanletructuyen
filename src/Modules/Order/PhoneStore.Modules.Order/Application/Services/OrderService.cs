@@ -1,4 +1,3 @@
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Contracts.Cart;
@@ -40,27 +39,27 @@ public class OrderService : IOrderService
     private readonly ICartContract _cartContract;
     private readonly IProductPricingContract _pricingContract;
     private readonly IInventoryContract _inventoryContract;
-    private readonly IDomainEventDispatcher _domainEventDispatcher;
+    private readonly ICheckoutTransaction _transaction;
 
     public OrderService(
         IOrderRepository orderRepository,
         ICartContract cartContract,
         IProductPricingContract pricingContract,
         IInventoryContract inventoryContract,
-        IDomainEventDispatcher domainEventDispatcher)
+        ICheckoutTransaction transaction)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
         _pricingContract = pricingContract;
         _inventoryContract = inventoryContract;
-        _domainEventDispatcher = domainEventDispatcher;
+        _transaction = transaction;
     }
 
     /// <summary>
     /// FR-07: Checkout COD.
     ///
     /// N2LHTBLTT-22 / N2LHTBLTT-24: toàn bộ thao tác nằm trong một transaction
-    /// scope (cart + order + inventory) để:
+    /// (cart + order + inventory) dùng chung connection/transaction để:
     /// - đặt giữ tồn kho trước, thất bại thì rollback và không tạo đơn;
     /// - giỏ hàng chỉ chuyển sang CONVERTED sau khi đơn đã lưu thành công;
     /// - nếu bất kỳ bước nào ném lỗi thì transaction bị hủy và dữ liệu giữ nguyên.
@@ -70,87 +69,79 @@ public class OrderService : IOrderService
         CheckoutRequest request,
         CancellationToken cancellationToken = default)
     {
-        var cart = await _cartContract.GetActiveCartAsync(customerId, cancellationToken);
-        if (cart is null || cart.IsEmpty)
+        return await _transaction.ExecuteAsync(async () =>
         {
-            throw new ValidationException("cart", "Giỏ hàng đang trống, không thể checkout.");
-        }
-
-        // N2LHTBLTT-24: chống tạo trùng đơn — nếu giỏ hàng đang ACTIVE nhưng đã
-        // có đơn được tạo từ chính giỏ này (do retry request) thì trả về đơn cũ.
-        var existingOrder = await _orderRepository.GetByCartIdAsync(cart.CartId, cancellationToken);
-        if (existingOrder is not null)
-        {
-            throw new ConflictException(
-                "Giỏ hàng này đã được chuyển thành đơn hàng. Vui lòng kiểm tra danh sách đơn hàng.",
-                "DUPLICATE_ORDER");
-        }
-
-        // Giá lấy lại từ Catalog lúc checkout để không dùng giá cũ trong giỏ.
-        var itemDrafts = new List<OrderItemDraft>(cart.Items.Count);
-        foreach (var item in cart.Items)
-        {
-            var pricing = await _pricingContract.GetVariantPricingAsync(item.ProductVariantId, cancellationToken);
-            if (pricing is null)
+            var cart = await _cartContract.GetActiveCartAsync(customerId, cancellationToken);
+            if (cart is null || cart.IsEmpty)
             {
-                throw new ValidationException(
-                    "cart",
-                    $"Sản phẩm \"{item.ProductName}\" không còn được bán. Vui lòng cập nhật giỏ hàng.");
+                throw new ValidationException("cart", "Giỏ hàng đang trống, không thể checkout.");
             }
 
-            itemDrafts.Add(new OrderItemDraft(
-                pricing.ProductVariantId,
-                pricing.ProductName,
-                pricing.Sku,
-                pricing.Price,
-                item.Quantity));
-        }
-
-        var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
-
-        using var transactionScope = new TransactionScope(
-            TransactionScopeOption.Required,
-            new TransactionOptions
+            // N2LHTBLTT-24: chống tạo trùng đơn — nếu giỏ hàng đang ACTIVE nhưng đã
+            // có đơn được tạo từ chính giỏ này (do retry request) thì trả về đơn cũ.
+            var existingOrder = await _orderRepository.GetByCartIdAsync(cart.CartId, cancellationToken);
+            if (existingOrder is not null)
             {
-                IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted,
-                Timeout = TimeSpan.FromSeconds(30)
-            },
-            TransactionScopeAsyncFlowOption.Enabled);
+                throw new ConflictException(
+                    "Giỏ hàng này đã được chuyển thành đơn hàng. Vui lòng kiểm tra danh sách đơn hàng.",
+                    "DUPLICATE_ORDER");
+            }
 
-        // N2LHTBLTT-22: đặt giữ tồn kho với khóa dòng (FOR UPDATE) trong module
-        // Inventory. Không đủ tồn thì trả false → rollback toàn bộ checkout.
-        var stockItems = itemDrafts
-            .Select(draft => new StockChangeItem(draft.ProductVariantId, draft.Quantity))
-            .ToList();
+            // Giá lấy lại từ Catalog lúc checkout để không dùng giá cũ trong giỏ.
+            var itemDrafts = new List<OrderItemDraft>(cart.Items.Count);
+            foreach (var item in cart.Items)
+            {
+                var pricing = await _pricingContract.GetVariantPricingAsync(item.ProductVariantId, cancellationToken);
+                if (pricing is null)
+                {
+                    throw new ValidationException(
+                        "cart",
+                        $"Sản phẩm \"{item.ProductName}\" không còn được bán. Vui lòng cập nhật giỏ hàng.");
+                }
 
-        // Tạo đơn trước để có OrderId, nhờ vậy biến động tồn kho ghi được
-        // liên kết với đơn hàng (truy vết đối soát).
-        var order = OrderEntity.Create(
-            orderNumber,
-            customerId,
-            request.ReceiverName,
-            request.ReceiverPhone,
-            request.ShippingAddress,
-            request.Note,
-            itemDrafts,
-            cart.CartId);
+                itemDrafts.Add(new OrderItemDraft(
+                    pricing.ProductVariantId,
+                    pricing.ProductName,
+                    pricing.Sku,
+                    pricing.Price,
+                    item.Quantity));
+            }
 
-        await _orderRepository.AddAsync(order, cancellationToken);
-        await _orderRepository.SaveChangesAsync(cancellationToken);
+            var orderNumber = await GenerateOrderNumberAsync(cancellationToken);
 
-        var reserved = await _inventoryContract.TryReserveStockAsync(stockItems, order.Id, cancellationToken);
-        if (!reserved)
-        {
-            throw new ConflictException(
-                "Tồn kho không đủ để thực hiện đơn hàng. Vui lòng kiểm tra lại số lượng.",
-                "INSUFFICIENT_STOCK");
-        }
+            // N2LHTBLTT-22: đặt giữ tồn kho với khóa dòng (FOR UPDATE) trong module
+            // Inventory. Không đủ tồn thì trả false → rollback toàn bộ checkout.
+            var stockItems = itemDrafts
+                .Select(draft => new StockChangeItem(draft.ProductVariantId, draft.Quantity))
+                .ToList();
 
-        await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);
+            // Tạo đơn trước để có OrderId, nhờ vậy biến động tồn kho ghi được
+            // liên kết với đơn hàng (truy vết đối soát).
+            var order = OrderEntity.Create(
+                orderNumber,
+                customerId,
+                request.ReceiverName,
+                request.ReceiverPhone,
+                request.ShippingAddress,
+                request.Note,
+                itemDrafts,
+                cart.CartId);
 
-        transactionScope.Complete();
+            await _orderRepository.AddAsync(order, cancellationToken);
+            await _orderRepository.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(ToDto(order));
+            var reserved = await _inventoryContract.TryReserveStockAsync(stockItems, order.Id, cancellationToken);
+            if (!reserved)
+            {
+                throw new ConflictException(
+                    "Tồn kho không đủ để thực hiện đơn hàng. Vui lòng kiểm tra lại số lượng.",
+                    "INSUFFICIENT_STOCK");
+            }
+
+            await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);
+
+            return Result.Success(ToDto(order));
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -214,9 +205,7 @@ public class OrderService : IOrderService
         order.Cancel(request.Reason);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
-        // Dispatch event sau khi đã commit dữ liệu đơn hàng.
-        await _domainEventDispatcher.DispatchAsync(order.DomainEvents, cancellationToken);
-        order.ClearDomainEvents();
+        // OrderDbContext persists OrderCancelled to Outbox in the same SaveChanges transaction.
 
         return Result.Success(ToDetailDto(order));
     }
@@ -294,9 +283,7 @@ public class OrderService : IOrderService
         order.MarkDeliveryFailed(request.Reason, request.CancelOrder);
         await _orderRepository.SaveChangesAsync(cancellationToken);
 
-        // Nếu đơn bị huỷ do giao thất bại thì phải hoàn tồn kho.
-        await _domainEventDispatcher.DispatchAsync(order.DomainEvents, cancellationToken);
-        order.ClearDomainEvents();
+        // Cancellation events are persisted to Outbox, including failed deliveries.
 
         return Result.Success(ToDetailDto(order));
     }

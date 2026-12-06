@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Authorization;
 using PhoneStore.BuildingBlocks.Common;
 
 namespace PhoneStore.BuildingBlocks.Infrastructure.Identity;
@@ -14,6 +15,8 @@ public static class AuthorizationRegistration
     {
         services.AddAuthorization(options =>
         {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
             options.AddPolicy(
                 AuthorizationPolicies.RequireAuthenticated,
                 policy => policy.RequireAuthenticatedUser());
