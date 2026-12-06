@@ -17,11 +17,14 @@ public static class OrderModuleRegistration
 {
     public static IServiceCollection AddOrderModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
+        var connectionString = configuration.GetConnectionString("OrderConnection")
+            ?? configuration.GetConnectionString("DefaultConnection")
             ?? "Host=localhost;Port=5432;Database=phonestore_db;Username=postgres;Password=postgres";
 
         services.AddDbContext<OrderDbContext>(options =>
-            options.UseNpgsql(connectionString, x => x.MigrationsHistoryTable("__EFMigrationsHistory", OrderDbContext.Schema)));
+            options.UseNpgsql(connectionString, x => x
+                .MigrationsHistoryTable("__EFMigrationsHistory", OrderDbContext.Schema)
+                .CommandTimeout(15)));
 
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IOrderService, OrderService>();
