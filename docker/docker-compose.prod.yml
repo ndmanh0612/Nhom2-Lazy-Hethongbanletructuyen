@@ -48,12 +48,13 @@ services:
       # Khoá ký JWT bắt buộc ở Production (>= 32 ký tự), lấy từ file .env.prod.
       Authentication__SigningKey: ${PHONESTORE_SIGNING_KEY:?Thiếu PHONESTORE_SIGNING_KEY trong file .env.prod}
       Authentication__AllowDevelopmentSigningKey: "false"
-      Authentication__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-60}
+      Authentication__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
       Authentication__RefreshTokenDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
       Swagger__Enabled: "true"
       Cors__AllowedOrigins__0: ${PUBLIC_ORIGIN:-http://localhost}
+      ForwardedHeaders__KnownProxies__0: ${PHONESTORE_PROXY_IP:-172.30.217.2}
     expose:
       - "8080"
     networks:
@@ -70,7 +71,8 @@ services:
     ports:
       - "${WEB_PORT:-80}:80"
     networks:
-      - phonestore-net
+      phonestore-net:
+        ipv4_address: ${PHONESTORE_PROXY_IP:-172.30.217.2}
 
 volumes:
   pgdata:
@@ -78,3 +80,6 @@ volumes:
 networks:
   phonestore-net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${PHONESTORE_NETWORK_SUBNET:-172.30.217.0/24}

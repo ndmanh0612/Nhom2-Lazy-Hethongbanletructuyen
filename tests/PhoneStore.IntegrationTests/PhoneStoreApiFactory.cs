@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 
 namespace PhoneStore.IntegrationTests;
 
@@ -85,6 +86,13 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["RateLimiting:LoginPermitLimit"] = "10000",
+                ["RateLimiting:AnonymousPermitLimit"] = "10000",
+                ["RateLimiting:UserPermitLimit"] = "10000"
+            }));
     }
 }
 

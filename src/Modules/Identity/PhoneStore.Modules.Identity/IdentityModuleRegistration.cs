@@ -23,6 +23,8 @@ public static class IdentityModuleRegistration
 
         // N2LHTBLTT-9: Phát JWT + lưu refresh token trong schema identity.
         services.AddSingleton(TimeProvider.System);
+        services.AddMemoryCache();
+        services.AddSingleton<SessionValidationCache>();
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
 

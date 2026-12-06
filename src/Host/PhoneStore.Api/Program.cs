@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Identity.Infrastructure.Persistence;
@@ -82,14 +83,21 @@ builder.Services.AddCors(options =>
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
+    foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+    {
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
 });
 
 var app = builder.Build();
 
 // N2LHTBLTT-41: Áp dụng header do proxy chuyển tiếp (X-Forwarded-Proto/Host).
 app.UseForwardedHeaders();
+
+if (app.Environment.IsProduction())
+{
+    app.UseCookiePolicy(new CookiePolicyOptions { Secure = CookieSecurePolicy.Always });
+}
 
 // N2LHTBLTT-40: Seed dữ liệu tối thiểu cho môi trường local (idempotent).
 // N2LHTBLTT-41: Môi trường Production dùng cờ cấu hình để bật/tắt migration và seed,
@@ -149,6 +157,7 @@ app.UseCors("AllowApp");
 
 // Exception middleware bao cả xác thực vì việc kiểm tra phiên có truy vấn DB.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // N2LHTBLTT-38: Bảo vệ CSRF cho các endpoint dùng cookie để xác thực.

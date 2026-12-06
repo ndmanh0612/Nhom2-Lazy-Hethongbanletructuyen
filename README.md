@@ -174,7 +174,7 @@ Mục `Authentication` trong `appsettings.json`:
 | `Issuer` | `PhoneStore` | Issuer của JWT |
 | `Audience` | `PhoneStoreClient` | Audience của JWT |
 | `SigningKey` | *(rỗng)* | Khoá ký — **bắt buộc ≥ 32 ký tự** ở Production |
-| `AccessTokenMinutes` | `30` | Thời hạn access token |
+| `AccessTokenMinutes` | `15` | Thời hạn access token |
 | `RefreshTokenDays` | `7` | Thời hạn refresh token |
 | `AllowDevelopmentSigningKey` | `false` (`true` trong Development) | Khóa ngẫu nhiên trong process cho local; restart làm JWT cũ hết hiệu lực |
 

@@ -5,12 +5,17 @@ namespace PhoneStore.Modules.Identity.Domain.Entities;
 
 public class User : AggregateRoot<long>
 {
+    private const int FailedLoginLimit = 5;
+    private static readonly TimeSpan LoginLockoutDuration = TimeSpan.FromMinutes(15);
+
     public string Email { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
     public string FullName { get; private set; } = string.Empty;
     public string? Phone { get; private set; }
     public UserRole Role { get; private set; } = UserRole.CUSTOMER;
     public bool IsActive { get; private set; } = true;
+    public int FailedLoginCount { get; private set; }
+    public DateTimeOffset? LockoutUntil { get; private set; }
 
     private readonly List<Address> _addresses = [];
     public IReadOnlyCollection<Address> Addresses => _addresses.AsReadOnly();
@@ -92,6 +97,33 @@ public class User : AggregateRoot<long>
     {
         PasswordHash = newPasswordHash;
         Touch();
+    }
+
+    public bool IsTemporarilyLocked(DateTimeOffset now) => LockoutUntil > now;
+
+    public void RecordFailedLogin(DateTimeOffset now)
+    {
+        if (IsTemporarilyLocked(now))
+        {
+            return;
+        }
+
+        if (LockoutUntil.HasValue)
+        {
+            ClearFailedLogins();
+        }
+
+        FailedLoginCount++;
+        if (FailedLoginCount >= FailedLoginLimit)
+        {
+            LockoutUntil = now + LoginLockoutDuration;
+        }
+    }
+
+    public void ClearFailedLogins()
+    {
+        FailedLoginCount = 0;
+        LockoutUntil = null;
     }
 
     public void SetActive(bool isActive)

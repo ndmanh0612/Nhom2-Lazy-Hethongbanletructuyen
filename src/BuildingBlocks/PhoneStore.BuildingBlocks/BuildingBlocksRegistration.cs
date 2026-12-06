@@ -1,6 +1,10 @@
+using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
@@ -42,8 +46,59 @@ public static class BuildingBlocksRegistration
 
         // N2LHTBLTT-16 / N2LHTBLTT-33: Policy phân quyền theo vai trò.
         services.AddAppAuthorization();
+        services.AddIdentityRateLimiting(configuration);
 
         return services;
+    }
+
+    private static void AddIdentityRateLimiting(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddRateLimiter(options =>
+        {
+            var limits = configuration.GetSection("RateLimiting");
+            var loginLimit = limits.GetValue("LoginPermitLimit", 20);
+            var anonymousLimit = limits.GetValue("AnonymousPermitLimit", 60);
+            var userLimit = limits.GetValue("UserPermitLimit", 120);
+
+            options.AddPolicy(IdentityRateLimitPolicies.Login, context => Partition(context, loginLimit, loginLimit));
+            options.AddPolicy(IdentityRateLimitPolicies.Identity, context => Partition(context, anonymousLimit, userLimit));
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        Math.Ceiling(retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+
+                await context.HttpContext.Response.WriteAsJsonAsync(new ErrorResponse
+                {
+                    Code = "TOO_MANY_REQUESTS",
+                    Message = "Đã vượt quá số yêu cầu cho phép. Vui lòng thử lại sau.",
+                    RequestId = context.HttpContext.TraceIdentifier,
+                    Timestamp = DateTimeOffset.UtcNow
+                }, cancellationToken);
+            };
+        });
+
+        static RateLimitPartition<string> Partition(HttpContext context, int anonymousLimit, int userLimit)
+        {
+            var userId = context.User.Identity?.IsAuthenticated == true
+                ? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value : null;
+            var ip = context.Connection.RemoteIpAddress;
+            if (ip?.IsIPv4MappedToIPv6 == true)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            var key = userId is null ? $"ip:{ip}" : $"user:{userId}";
+            return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = userId is null ? anonymousLimit : userLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+        }
     }
 
     /// <summary>
