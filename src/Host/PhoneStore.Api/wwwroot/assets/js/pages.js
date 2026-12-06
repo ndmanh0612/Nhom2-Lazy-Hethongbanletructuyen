@@ -309,7 +309,9 @@ const Pages = (() => {
         const productId = params.get('id');
         const product = await Api.catalog.product(productId);
         const variants = product.variants || [];
-        const images = product.images || [];
+        const images = [...(product.images || [])]
+            .sort((a, b) => (Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0)) || (Number(a.id ?? 0) - Number(b.id ?? 0)));
+        const priceSummary = UI.getProductPriceSummary(product);
 
         let selectedVariant = variants.find(variant => variant.isActive) || variants[0] || null;
 
@@ -326,11 +328,12 @@ const Pages = (() => {
                 </button>`).join('')
             : '';
 
-        const mainImage = product.mainImageUrl || (images[0] && images[0].imageUrl) || '';
+        const mainImage = UI.getProductMainImage(product);
 
-        const specs = parseSpecifications(product.specificationsJson);
+        const specs = UI.parseSpecifications(product.specificationsJson);
 
-        const installmentRows = Mock.installmentPlan(selectedVariant ? selectedVariant.price : product.minPrice).map(plan => `
+        const installmentBasePrice = selectedVariant ? selectedVariant.price : (priceSummary.minPrice || 0);
+        const installmentRows = Mock.installmentPlan(installmentBasePrice).map(plan => `
             <tr>
                 <td>${escapeHtml(plan.bank)}</td>
                 <td>${plan.months} tháng · ${plan.rate}%</td>
@@ -376,8 +379,8 @@ const Pages = (() => {
                         </div>
 
                         <div class="detail__price-box">
-                            <div class="detail__price" id="detail-price">${formatCurrency(selectedVariant ? selectedVariant.price : product.minPrice)}</div>
-                            <div class="detail__save" id="detail-stock">${selectedVariant ? (selectedVariant.stockQuantity > 0 ? `Còn ${selectedVariant.stockQuantity} sản phẩm` : 'Tạm hết hàng') : ''}</div>
+                            <div class="detail__price" id="detail-price">${selectedVariant ? formatCurrency(selectedVariant.price) : escapeHtml(priceSummary.text)}</div>
+                            <div class="detail__save" id="detail-stock">${selectedVariant ? (selectedVariant.stockQuantity > 0 ? `Còn ${selectedVariant.stockQuantity} sản phẩm` : 'Tạm hết hàng') : 'Chưa có phiên bản khả dụng'}</div>
                         </div>
 
                         <div class="detail__row">
@@ -393,7 +396,7 @@ const Pages = (() => {
                             <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
                             <button class="btn btn--outline" id="btn-buy-now" ${selectedVariant ? '' : 'disabled'}>Mua ngay</button>
                             <button class="btn btn--ghost" id="btn-wishlist">♡ Yêu thích</button>
-                            <button class="btn btn--ghost" id="btn-compare">⇄ So sánh</button>
+                            <button class="btn btn--ghost" id="btn-compare" type="button" data-compare-id="${product.id}">⇄ So sánh</button>
                         </div>
 
                         <div class="detail__row" style="margin-top:20px">
@@ -478,22 +481,12 @@ const Pages = (() => {
             UI.toast(list.includes(product.id) ? 'Đã thêm vào danh sách yêu thích.' : 'Đã bỏ khỏi danh sách yêu thích.', 'success');
         });
         document.getElementById('btn-compare').addEventListener('click', () => {
-            const compared = App.compareProducts(product);
-            window.location.hash = `#/so-sanh?ids=${compared.join(',')}`;
+            App.compareProducts(product);
         });
     }
 
     function parseSpecifications(json) {
-        if (!json) return [];
-        try {
-            const parsed = JSON.parse(json);
-            if (Array.isArray(parsed)) {
-                return parsed.map(item => ({ key: item.key || item.name || '', value: item.value || '' }));
-            }
-            return Object.entries(parsed).map(([key, value]) => ({ key, value: String(value) }));
-        } catch {
-            return [];
-        }
+        return UI.parseSpecifications(json);
     }
 
     async function addToCart(variant, product, quantity = 1, silent = false) {
@@ -1379,48 +1372,344 @@ const Pages = (() => {
             </div>`);
     }
 
+    function replaceCompareHash(ids) {
+        const nextHash = ids.length ? `#/so-sanh?ids=${ids.join(',')}` : '#/so-sanh';
+        if (window.location.hash !== nextHash) {
+            history.replaceState(null, '', nextHash);
+        }
+    }
+
     async function comparePage(params) {
-        UI.loading('Đang so sánh sản phẩm...');
+        UI.loading('Đang tải dữ liệu so sánh sản phẩm...');
 
-        const ids = (params.get('ids') || '').split(',').filter(Boolean).map(Number);
-        const products = await Promise.all(ids.map(id => Api.catalog.product(id).catch(() => null)));
-        const validProducts = products.filter(Boolean);
+        const rawIdsParam = params.get('ids');
+        let targetIds = [];
+        const notices = [];
 
-        const comparison = Mock.compare(validProducts.map(product => ({
-            brandName: product.brandName,
-            categoryName: product.categoryName,
-            minPrice: product.minPrice,
-            variants: product.variants || [],
-            totalStock: (product.variants || []).reduce((sum, variant) => sum + (variant.stockQuantity || 0), 0)
-        })));
+        if (rawIdsParam === null) {
+            targetIds = App.getCompareIds();
+            if (targetIds.length) {
+                replaceCompareHash(targetIds);
+            }
+        } else {
+            const rawTokens = rawIdsParam.split(',').map(part => part.trim()).filter(Boolean);
+            const normalized = App.normalizeCompareIds(rawTokens);
+            const validUniqueTokens = new Set();
+            let hadInvalid = false;
 
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh', href: '#/so-sanh' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính năng so sánh chưa có endpoint riêng, dữ liệu lấy từ API danh mục.')}
-                <div class="section__head"><h2>So sánh sản phẩm</h2><p>${validProducts.length} sản phẩm</p></div>
-                <div class="info-page" style="overflow-x:auto">
-                    <table class="spec-table" style="min-width:520px">
-                        <thead>
-                            <tr>
-                                <th>Tiêu chí</th>
-                                ${validProducts.map(product => `<th>${escapeHtml(product.name)}</th>`).join('')}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${comparison.rows.map(row => `
+            for (const token of rawTokens) {
+                const num = Number(token);
+                if (!Number.isInteger(num) || num <= 0) {
+                    hadInvalid = true;
+                } else {
+                    validUniqueTokens.add(num);
+                }
+            }
+
+            if (hadInvalid) {
+                notices.push('Một số mã sản phẩm trong liên kết không hợp lệ đã được bỏ qua.');
+            }
+            if (validUniqueTokens.size > 4) {
+                notices.push('Hệ thống chỉ hỗ trợ so sánh tối đa 4 sản phẩm cùng lúc, đã chọn 4 sản phẩm đầu tiên.');
+            }
+            targetIds = normalized;
+        }
+
+        if (targetIds.length === 0) {
+            if (rawIdsParam !== null) {
+                App.setCompareIds([]);
+                replaceCompareHash([]);
+            }
+            renderComparePageView([], notices);
+            return;
+        }
+
+        const results = await Promise.all(targetIds.map(async id => {
+            try {
+                const product = await Api.catalog.product(id);
+                return { id, product, notFound: false, error: null };
+            } catch (error) {
+                return { id, product: null, notFound: Boolean(error && error.status === 404), error };
+            }
+        }));
+
+        const validProducts = results.filter(item => item.product).map(item => item.product);
+        const missingIds = results.filter(item => item.notFound).map(item => item.id);
+        const failedIds = results.filter(item => !item.product && !item.notFound).map(item => item.id);
+
+        if (validProducts.length === 0 && failedIds.length > 0 && missingIds.length === 0) {
+            UI.render(`
+                ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh', href: '#/so-sanh' }])}
+                <div class="container" style="padding-bottom:40px">
+                    <div class="info-page" style="text-align:center">
+                        <h2>Không thể tải dữ liệu so sánh</h2>
+                        <p>Đã xảy ra lỗi khi kết nối tới máy chủ danh mục. Vui lòng thử lại.</p>
+                        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+                            <button class="btn btn--primary" type="button" id="btn-compare-retry">Thử lại</button>
+                            <a class="btn btn--ghost" href="#/san-pham">Quay lại danh sách sản phẩm</a>
+                        </div>
+                    </div>
+                </div>`);
+            const retryBtn = document.getElementById('btn-compare-retry');
+            if (retryBtn) {
+                retryBtn.addEventListener('click', () => comparePage(params));
+            }
+            return;
+        }
+
+        if (missingIds.length > 0) {
+            notices.push(`Sản phẩm mã ${missingIds.map(id => `#${id}`).join(', ')} không tồn tại hoặc đã ngừng kinh doanh nên đã được loại khỏi bảng so sánh.`);
+        }
+        if (failedIds.length > 0) {
+            notices.push(`Không thể tải thông tin sản phẩm mã ${failedIds.map(id => `#${id}`).join(', ')}.`);
+        }
+
+        const validIds = validProducts.map(product => product.id);
+        App.setCompareIds(validIds, validProducts);
+        replaceCompareHash(validIds);
+
+        renderComparePageView(validProducts, notices);
+    }
+
+    function renderComparePageView(validProducts, notices = []) {
+        let currentProducts = [...validProducts];
+
+        const renderHtml = () => {
+            const noticesHtml = notices.length
+                ? `<div class="compare-notices">${notices.map(msg => `<div class="compare-notice">⚠️ ${escapeHtml(msg)}</div>`).join('')}</div>`
+                : '';
+
+            if (currentProducts.length < 2) {
+                const singleProduct = currentProducts.length === 1 ? currentProducts[0] : null;
+                const singlePrice = singleProduct ? UI.getProductPriceSummary(singleProduct) : null;
+                const singleImage = singleProduct ? UI.getProductMainImage(singleProduct) : '';
+                const singleInitial = singleProduct ? (singleProduct.name || '?').trim().charAt(0).toUpperCase() : '?';
+
+                const singlePreviewHtml = singleProduct ? `
+                    <div class="compare-single-card">
+                        <div class="compare-single-card__media">
+                            ${singleImage
+                                ? `<img src="${escapeHtml(singleImage)}" alt="${escapeHtml(singleProduct.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">`
+                                : ''}
+                            <span class="compare-col-head__fallback" ${singleImage ? 'hidden' : ''}>${escapeHtml(singleInitial)}</span>
+                        </div>
+                        <div class="compare-single-card__body">
+                            <span class="compare-single-card__badge">Đã giữ trong danh sách (1/4)</span>
+                            <a class="compare-single-card__name" href="#/san-pham/${singleProduct.id}">${escapeHtml(singleProduct.name)}</a>
+                            <div class="compare-single-card__price">${escapeHtml(singlePrice.text)}</div>
+                        </div>
+                        <button class="btn btn--ghost btn--sm" type="button" data-compare-remove-page="${singleProduct.id}">Bỏ chọn</button>
+                    </div>` : '';
+
+                UI.render(`
+                    ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'So sánh sản phẩm', href: '#/so-sanh' }])}
+                    <div class="container" style="padding-bottom:40px">
+                        ${noticesHtml}
+                        <div class="info-page compare-empty">
+                            <div class="empty-state__icon">⚖️</div>
+                            <h2>So sánh thông số sản phẩm</h2>
+                            <p class="compare-empty__message">Cần chọn ít nhất 2 sản phẩm để so sánh.</p>
+                            ${singlePreviewHtml}
+                            <div class="compare-empty__actions">
+                                <a class="btn btn--primary" href="#/san-pham">Chọn sản phẩm để so sánh</a>
+                                <a class="btn btn--ghost" href="#/">Về trang chủ</a>
+                            </div>
+                        </div>
+                    </div>`);
+                bindEvents();
+                return;
+            }
+
+            const prepared = currentProducts.map(product => {
+                const priceSummary = UI.getProductPriceSummary(product);
+                const activeVariants = priceSummary.activeVariants;
+                const totalStock = activeVariants.reduce((sum, variant) => sum + Math.max(0, Number(variant.stockQuantity) || 0), 0);
+                const parsedSpecs = UI.parseSpecifications(product.specificationsJson);
+                const specMap = new Map();
+
+                parsedSpecs.forEach(item => {
+                    const normKey = item.key.toLowerCase();
+                    if (!specMap.has(normKey)) {
+                        specMap.set(normKey, { label: item.key, value: item.value });
+                    }
+                });
+
+                const imageUrl = UI.getProductMainImage(product);
+                const initial = (product.name || '?').trim().charAt(0).toUpperCase();
+
+                return {
+                    product,
+                    priceSummary,
+                    activeVariants,
+                    totalStock,
+                    specMap,
+                    imageUrl,
+                    initial
+                };
+            });
+
+            // Union of all specification keys across compared products (preserving first-seen order).
+            const specCatalog = [];
+            const seenSpecKeys = new Set();
+            prepared.forEach(entry => {
+                entry.specMap.forEach((spec, normKey) => {
+                    if (!seenSpecKeys.has(normKey)) {
+                        seenSpecKeys.add(normKey);
+                        specCatalog.push({ normKey, label: spec.label });
+                    }
+                });
+            });
+
+            const basicRows = [
+                {
+                    label: 'Thương hiệu',
+                    values: prepared.map(entry => entry.product.brandName || '—')
+                },
+                {
+                    label: 'Danh mục',
+                    values: prepared.map(entry => entry.product.categoryName || '—')
+                },
+                {
+                    label: 'Khoảng giá',
+                    values: prepared.map(entry => entry.priceSummary.text)
+                },
+                {
+                    label: 'Phiên bản đang bán',
+                    values: prepared.map(entry => {
+                        if (entry.activeVariants.length === 0) return 'Chưa có phiên bản mở bán';
+                        const summary = entry.activeVariants
+                            .slice(0, 3)
+                            .map(v => `${v.color} ${v.capacity}`.trim())
+                            .filter(Boolean)
+                            .join(', ');
+                        return entry.activeVariants.length > 3
+                            ? `${entry.activeVariants.length} phiên bản (${summary}, ...)`
+                            : `${entry.activeVariants.length} phiên bản (${summary})`;
+                    })
+                },
+                {
+                    label: 'Tồn kho',
+                    values: prepared.map(entry => {
+                        if (entry.activeVariants.length === 0) return 'Chưa mở bán';
+                        return entry.totalStock > 0 ? `Còn ${entry.totalStock} sản phẩm` : 'Tạm hết hàng';
+                    })
+                }
+            ];
+
+            const basicRowsHtml = basicRows.map(row => `
+                <tr>
+                    <th>${escapeHtml(row.label)}</th>
+                    ${row.values.map(val => `<td>${escapeHtml(val)}</td>`).join('')}
+                </tr>`).join('');
+
+            const specRowsHtml = specCatalog.length > 0
+                ? specCatalog.map(spec => {
+                    const values = prepared.map(entry => {
+                        const found = entry.specMap.get(spec.normKey);
+                        return found ? found.value : '—';
+                    });
+                    const distinctNonEmpty = new Set(values.filter(v => v !== '—'));
+                    const rowClass = distinctNonEmpty.size > 1 ? ' class="is-diff"' : '';
+                    return `
+                        <tr${rowClass}>
+                            <th>${escapeHtml(spec.label)}</th>
+                            ${values.map(val => `<td class="${val === '—' ? 'is-muted' : ''}">${escapeHtml(val)}</td>`).join('')}
+                        </tr>`;
+                }).join('')
+                : `<tr>
+                        <th>Thông số kỹ thuật</th>
+                        <td colspan="${prepared.length}" class="is-muted">Các sản phẩm đang chọn chưa có thông số kỹ thuật chi tiết.</td>
+                   </tr>`;
+
+            UI.render(`
+                ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Sản phẩm', href: '#/san-pham' }, { label: 'So sánh sản phẩm', href: '#/so-sanh' }])}
+                <div class="container" style="padding-bottom:40px">
+                    ${noticesHtml}
+                    <div class="compare-header">
+                        <div>
+                            <h2>So sánh thông số sản phẩm</h2>
+                            <p>Đang so sánh <b>${prepared.length}/4</b> sản phẩm</p>
+                        </div>
+                        <div class="compare-header__actions">
+                            <a class="btn btn--outline btn--sm" href="#/san-pham">← Chọn thêm sản phẩm</a>
+                            <button class="btn btn--ghost btn--sm" type="button" id="btn-compare-clear-all">Xóa tất cả</button>
+                        </div>
+                    </div>
+
+                    <div class="panel compare-table-wrap">
+                        <table class="compare-table" aria-label="Bảng so sánh sản phẩm">
+                            <thead>
                                 <tr>
-                                    <td>${escapeHtml(row.label)}</td>
-                                    ${row.values.map(value => `<td>${escapeHtml(value)}</td>`).join('')}
-                                </tr>`).join('')}
-                            <tr>
-                                <td>Hành động</td>
-                                ${validProducts.map(product => `<td><a class="btn btn--primary btn--sm" href="#/san-pham/${product.id}">Mua ngay</a></td>`).join('')}
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>`);
+                                    <th>Tiêu chí so sánh</th>
+                                    ${prepared.map(entry => `
+                                        <th>
+                                            <div class="compare-col-head">
+                                                <button class="compare-col-head__remove" type="button"
+                                                        data-compare-remove-page="${entry.product.id}"
+                                                        aria-label="Xóa ${escapeHtml(entry.product.name)} khỏi bảng so sánh"
+                                                        title="Xóa khỏi bảng so sánh">×</button>
+                                                <a class="compare-col-head__media" href="#/san-pham/${entry.product.id}">
+                                                    ${entry.imageUrl
+                                                        ? `<img src="${escapeHtml(entry.imageUrl)}" alt="${escapeHtml(entry.product.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">`
+                                                        : ''}
+                                                    <span class="compare-col-head__fallback" ${entry.imageUrl ? 'hidden' : ''}>${escapeHtml(entry.initial)}</span>
+                                                </a>
+                                                <a class="compare-col-head__name" href="#/san-pham/${entry.product.id}">${escapeHtml(entry.product.name)}</a>
+                                                <div class="compare-col-head__price">${escapeHtml(entry.priceSummary.text)}</div>
+                                            </div>
+                                        </th>`).join('')}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="compare-table__group">
+                                    <th colspan="${prepared.length + 1}">Thông tin chung</th>
+                                </tr>
+                                ${basicRowsHtml}
+                                <tr class="compare-table__group">
+                                    <th colspan="${prepared.length + 1}">Thông số kỹ thuật</th>
+                                </tr>
+                                ${specRowsHtml}
+                                <tr class="compare-table__actions-row">
+                                    <th>Thao tác</th>
+                                    ${prepared.map(entry => `
+                                        <td>
+                                            <div class="compare-cell-actions">
+                                                <a class="btn btn--primary btn--sm" href="#/san-pham/${entry.product.id}">Xem chi tiết</a>
+                                                <button class="btn btn--ghost btn--sm" type="button" data-compare-remove-page="${entry.product.id}">Xóa</button>
+                                            </div>
+                                        </td>`).join('')}
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>`);
+
+            bindEvents();
+        };
+
+        const bindEvents = () => {
+            document.querySelectorAll('[data-compare-remove-page]').forEach(button => {
+                button.addEventListener('click', () => {
+                    const id = Number(button.dataset.compareRemovePage);
+                    currentProducts = currentProducts.filter(product => product.id !== id);
+                    const nextIds = App.removeCompareId(id, { notify: true, source: 'page' });
+                    replaceCompareHash(nextIds);
+                    renderHtml();
+                });
+            });
+
+            const clearAllBtn = document.getElementById('btn-compare-clear-all');
+            if (clearAllBtn) {
+                clearAllBtn.addEventListener('click', () => {
+                    currentProducts = [];
+                    App.clearCompareIds({ notify: true, source: 'page' });
+                    replaceCompareHash([]);
+                    renderHtml();
+                });
+            }
+        };
+
+        renderHtml();
     }
 
     async function policyPage(params) {
