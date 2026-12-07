@@ -1,3 +1,5 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.Modules.Catalog.Domain.Entities;
 using PhoneStore.Modules.Catalog.Infrastructure.Persistence;
@@ -50,6 +52,7 @@ public static class DatabaseSeeder
 
         if (await dbContext.Products.AnyAsync(cancellationToken))
         {
+            await BackfillEmptySeedSpecificationsAsync(dbContext, cancellationToken);
             return;
         }
 
@@ -63,9 +66,24 @@ public static class DatabaseSeeder
         dbContext.Brands.AddRange(brandApple, brandSamsung, brandDell);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var iphone15 = Product.Create(phoneCategory.Id, brandApple.Id, "iPhone 15", "Smartphone flagship của Apple.");
-        var galaxyS24 = Product.Create(phoneCategory.Id, brandSamsung.Id, "Galaxy S24", "Smartphone cao cấp của Samsung.");
-        var dellXps = Product.Create(laptopCategory.Id, brandDell.Id, "Dell XPS 15", "Laptop cao cấp cho dân văn phòng.");
+        var iphone15 = Product.Create(
+            phoneCategory.Id,
+            brandApple.Id,
+            "iPhone 15",
+            "Smartphone flagship của Apple.",
+            SeedSpecificationsByProductName["iPhone 15"]);
+        var galaxyS24 = Product.Create(
+            phoneCategory.Id,
+            brandSamsung.Id,
+            "Galaxy S24",
+            "Smartphone cao cấp của Samsung.",
+            SeedSpecificationsByProductName["Galaxy S24"]);
+        var dellXps = Product.Create(
+            laptopCategory.Id,
+            brandDell.Id,
+            "Dell XPS 15",
+            "Laptop cao cấp cho dân văn phòng.",
+            SeedSpecificationsByProductName["Dell XPS 15"]);
 
         dbContext.Products.AddRange(iphone15, galaxyS24, dellXps);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -106,6 +124,96 @@ public static class DatabaseSeeder
         dbContext.ProductStocks.AddRange(missing.Select(id => ProductStock.Create(id, SeedStockQuantity)));
         await dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    private static async Task BackfillEmptySeedSpecificationsAsync(CatalogDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var seedNames = SeedSpecificationsByProductName.Keys.ToArray();
+        var products = await dbContext.Products
+            .Where(product => seedNames.Contains(product.Name))
+            .ToListAsync(cancellationToken);
+
+        var hasChanges = false;
+        foreach (var product in products)
+        {
+            if (IsEmptySpecificationsJson(product.SpecificationsJson) &&
+                SeedSpecificationsByProductName.TryGetValue(product.Name, out var defaultSpecs))
+            {
+                product.UpdateInfo(product.Name, product.Description, defaultSpecs, product.IsActive);
+                hasChanges = true;
+            }
+        }
+
+        if (hasChanges)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private static bool IsEmptySpecificationsJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return true;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.ValueKind switch
+            {
+                JsonValueKind.Null => true,
+                JsonValueKind.Object => !document.RootElement.EnumerateObject().MoveNext(),
+                JsonValueKind.Array => document.RootElement.GetArrayLength() == 0,
+                _ => false
+            };
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static readonly JsonSerializerOptions SpecJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static readonly IReadOnlyDictionary<string, string> SeedSpecificationsByProductName =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["iPhone 15"] = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["Màn hình"] = "6.1\" Super Retina XDR OLED",
+                ["Chip"] = "Apple A16 Bionic",
+                ["RAM"] = "6 GB",
+                ["Bộ nhớ"] = "128 GB / 256 GB",
+                ["Camera"] = "Chính 48 MP & Phụ 12 MP",
+                ["Pin"] = "3.349 mAh",
+                ["Hệ điều hành"] = "iOS 17",
+                ["Cổng kết nối"] = "USB-C"
+            }, SpecJsonOptions),
+            ["Galaxy S24"] = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["Màn hình"] = "6.2\" Dynamic AMOLED 2X, 120Hz",
+                ["Chip"] = "Exynos 2400",
+                ["RAM"] = "8 GB",
+                ["Bộ nhớ"] = "256 GB",
+                ["Camera"] = "50 MP + 12 MP + 10 MP",
+                ["Pin"] = "4.000 mAh",
+                ["Hệ điều hành"] = "Android 14",
+                ["Tính năng AI"] = "Galaxy AI"
+            }, SpecJsonOptions),
+            ["Dell XPS 15"] = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["Màn hình"] = "15.6\" OLED 3.5K",
+                ["Chip"] = "Intel Core i7-13700H",
+                ["RAM"] = "16 GB DDR5",
+                ["Bộ nhớ"] = "512 GB SSD NVMe",
+                ["Pin"] = "86 Wh",
+                ["Hệ điều hành"] = "Windows 11 Home",
+                ["Trọng lượng"] = "1,86 kg"
+            }, SpecJsonOptions)
+        };
 
     /// <summary>
     /// Số lượng tồn khởi tạo cho mỗi phiên bản sản phẩm.

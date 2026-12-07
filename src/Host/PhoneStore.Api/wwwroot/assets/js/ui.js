@@ -49,6 +49,7 @@ const UI = (() => {
     function render(html) {
         app().innerHTML = html;
         window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+        document.dispatchEvent(new CustomEvent('phonestore:rendered'));
     }
 
     function loading(message = 'Đang tải dữ liệu...') {
@@ -115,6 +116,115 @@ const UI = (() => {
         return `<span class="status-chip status-chip--${map[status] || 'pending'}">${labels[status] || status}</span>`;
     }
 
+    function getProductMainImage(product) {
+        if (!product) return '';
+        if (product.mainImageUrl) return String(product.mainImageUrl);
+        if (!Array.isArray(product.images) || product.images.length === 0) return '';
+
+        const sorted = [...product.images]
+            .filter(img => img && img.imageUrl)
+            .sort((a, b) => (Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0)) || (Number(a.id ?? 0) - Number(b.id ?? 0)));
+
+        return sorted[0] ? String(sorted[0].imageUrl) : '';
+    }
+
+    function getProductPriceSummary(product) {
+        if (!product) {
+            return { minPrice: null, maxPrice: null, hasPrice: false, text: 'Chưa có giá', activeVariants: [] };
+        }
+
+        const hasVariantsArray = Array.isArray(product.variants);
+        if (hasVariantsArray) {
+            const activeVariants = product.variants.filter(variant =>
+                variant &&
+                variant.isActive === true &&
+                variant.price !== null &&
+                variant.price !== undefined &&
+                variant.price !== '' &&
+                Number.isFinite(Number(variant.price))
+            );
+
+            if (activeVariants.length === 0) {
+                return { minPrice: null, maxPrice: null, hasPrice: false, text: 'Chưa có giá', activeVariants: [] };
+            }
+
+            const prices = activeVariants.map(variant => Number(variant.price));
+            const minPrice = Math.min(...prices);
+            const maxPrice = Math.max(...prices);
+            const text = minPrice === maxPrice
+                ? formatCurrency(minPrice)
+                : `${formatCurrency(minPrice)} – ${formatCurrency(maxPrice)}`;
+
+            return { minPrice, maxPrice, hasPrice: true, text, activeVariants };
+        }
+
+        if (product.minPrice !== null && product.minPrice !== undefined && Number.isFinite(Number(product.minPrice))) {
+            const minPrice = Number(product.minPrice);
+            const maxPrice = product.maxPrice !== null && product.maxPrice !== undefined && Number.isFinite(Number(product.maxPrice))
+                ? Number(product.maxPrice)
+                : minPrice;
+            const text = minPrice === maxPrice
+                ? formatCurrency(minPrice)
+                : `${formatCurrency(minPrice)} – ${formatCurrency(maxPrice)}`;
+            return { minPrice, maxPrice, hasPrice: true, text, activeVariants: [] };
+        }
+
+        return { minPrice: null, maxPrice: null, hasPrice: false, text: 'Chưa có giá', activeVariants: [] };
+    }
+
+    function formatSpecValue(value) {
+        if (value === null || value === undefined) return '—';
+        if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+        if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            return trimmed || '—';
+        }
+        if (Array.isArray(value)) {
+            const items = value
+                .map(formatSpecValue)
+                .filter(item => item && item !== '—');
+            return items.length ? items.join(', ') : '—';
+        }
+        if (typeof value === 'object') {
+            const parts = Object.entries(value)
+                .map(([k, v]) => {
+                    const formatted = formatSpecValue(v);
+                    return formatted === '—' ? '' : `${k}: ${formatted}`;
+                })
+                .filter(Boolean);
+            return parts.length ? parts.join(' · ') : '—';
+        }
+        return '—';
+    }
+
+    function parseSpecifications(json) {
+        if (!json) return [];
+        try {
+            const parsed = typeof json === 'string' ? JSON.parse(json) : json;
+            if (!parsed || typeof parsed !== 'object') {
+                return [];
+            }
+            if (Array.isArray(parsed)) {
+                return parsed
+                    .filter(item => item && typeof item === 'object')
+                    .map(item => ({
+                        key: String(item.key ?? item.name ?? item.label ?? '').trim(),
+                        value: formatSpecValue(item.value ?? item.val)
+                    }))
+                    .filter(item => item.key.length > 0);
+            }
+            return Object.entries(parsed)
+                .map(([key, value]) => ({
+                    key: String(key || '').trim(),
+                    value: formatSpecValue(value)
+                }))
+                .filter(item => item.key.length > 0);
+        } catch {
+            return [];
+        }
+    }
+
     function placeholderThumb(product, large = false) {
         const name = (product.name || '?').trim();
         let hash = 0;
@@ -127,8 +237,9 @@ const UI = (() => {
     }
 
     function productThumb(product, size = '') {
-        if (product.mainImageUrl) {
-            return `<img src="${escapeHtml(product.mainImageUrl)}" alt="${escapeHtml(product.name)}" loading="lazy" decoding="async"
+        const imageUrl = getProductMainImage(product);
+        if (imageUrl) {
+            return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(product.name)}" loading="lazy" decoding="async"
                 data-fallback-name="${escapeHtml(product.name || '')}" data-fallback-brand="${escapeHtml(product.brandName || '')}" ${size}>`;
         }
         return placeholderThumb(product);
@@ -161,6 +272,8 @@ const UI = (() => {
         if (stock !== null && stock > 0 && stock < 20) badges.push('<span class="badge badge--hot">Sắp hết</span>');
 
         const isWishlisted = Mock.getWishlist().includes(product.id);
+        const isComparing = Boolean(window.App && typeof window.App.isComparing === 'function' && window.App.isComparing(product.id));
+        const mainImageUrl = getProductMainImage(product);
 
         return `
             <article class="product-card">
@@ -184,7 +297,11 @@ const UI = (() => {
                     ${stock === null ? '' : `<div class="product-card__note${stock > 0 ? '' : ' product-card__note--out'}">${stock > 0 ? `Còn ${stock} sản phẩm` : 'Tạm hết hàng'}</div>`}
                     <div class="product-card__actions">
                         <button class="btn btn--primary btn--sm" data-add-to-cart="${product.id}" data-variants='${escapeHtml(JSON.stringify(product.variants || []))}'>Thêm vào giỏ</button>
-                        <button class="btn btn--ghost btn--sm" data-compare="${product.id}">So sánh</button>
+                        <button class="btn btn--ghost btn--sm ${isComparing ? 'is-active' : ''}" type="button"
+                                data-compare="${product.id}"
+                                data-compare-name="${escapeHtml(product.name || '')}"
+                                data-compare-image="${escapeHtml(mainImageUrl)}"
+                                aria-pressed="${isComparing ? 'true' : 'false'}">${isComparing ? 'Đã chọn so sánh' : 'So sánh'}</button>
                     </div>
                 </div>
             </article>`;
@@ -502,6 +619,9 @@ const UI = (() => {
         emptyState,
         mockBanner,
         statusChip,
+        getProductMainImage,
+        getProductPriceSummary,
+        parseSpecifications,
         productThumb,
         placeholderThumb,
         productCard,
