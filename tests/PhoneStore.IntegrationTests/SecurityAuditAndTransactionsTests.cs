@@ -47,10 +47,13 @@ public class SecurityAuditAndTransactionsTests(PhoneStoreApiFactory factory)
     [Fact]
     public async Task Audit_and_metrics_are_admin_only_and_metrics_are_prometheus_text()
     {
-        using var anonymous = factory.CreateClient();
-        using var customer = await AuthTestHelper.CreateAuthenticatedCustomerAsync(factory);
-        using var staff = await AuthTestHelper.CreateAuthenticatedStaffAsync(factory);
-        using var admin = await AuthTestHelper.CreateAuthenticatedAdminAsync(factory);
+        // Scrape the server-side request histogram through the same HTTP server as production.
+        using var server = factory.WithWebHostBuilder(_ => { });
+        server.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        using var anonymous = server.CreateClient();
+        using var customer = await AuthTestHelper.CreateAuthenticatedCustomerAsync(server);
+        using var staff = await AuthTestHelper.CreateAuthenticatedStaffAsync(server);
+        using var admin = await AuthTestHelper.CreateAuthenticatedAdminAsync(server);
         foreach (var path in new[] { "/api/v1/admin/audit-logs", "/metrics" })
         {
             (await anonymous.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);

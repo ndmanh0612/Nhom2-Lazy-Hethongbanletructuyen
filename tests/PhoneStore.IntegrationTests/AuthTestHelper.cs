@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
 using PhoneStore.BuildingBlocks.Common;
 
 namespace PhoneStore.IntegrationTests;
@@ -26,7 +27,7 @@ internal static class AuthTestHelper
     /// Đăng ký một tài khoản khách hàng và trả về client đã xác thực.
     /// </summary>
     internal static async Task<HttpClient> CreateAuthenticatedCustomerAsync(
-        PhoneStoreApiFactory factory,
+        WebApplicationFactory<Program> factory,
         string? email = null,
         string password = "Pass@123")
     {
@@ -59,7 +60,7 @@ internal static class AuthTestHelper
     /// Đăng nhập bằng tài khoản có sẵn và trả về client đã xác thực.
     /// </summary>
     internal static async Task<HttpClient> CreateAuthenticatedClientAsync(
-        PhoneStoreApiFactory factory,
+        WebApplicationFactory<Program> factory,
         string email,
         string password)
     {
@@ -93,7 +94,7 @@ internal static class AuthTestHelper
     /// Tài khoản STAFF được tạo bởi ADMIN seed sẵn trong môi trường Development.
     /// </summary>
     internal static async Task<HttpClient> CreateAuthenticatedStaffAsync(
-        PhoneStoreApiFactory factory,
+        WebApplicationFactory<Program> factory,
         string? email = null,
         string password = "Staff@123")
     {
@@ -145,7 +146,7 @@ internal static class AuthTestHelper
     }
 
     internal static Task<HttpClient> CreateAuthenticatedAdminAsync(
-        PhoneStoreApiFactory factory,
+        WebApplicationFactory<Program> factory,
         string email = "admin@phonestore.vn",
         string password = "Admin@123")
     {

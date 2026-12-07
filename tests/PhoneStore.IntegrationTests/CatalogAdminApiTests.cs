@@ -191,7 +191,16 @@ public class CatalogAdminApiTests : IAsyncLifetime
     {
         var (categoryId, brandId) = await GetCatalogReferenceIdsAsync();
         var product = await _staffClient.PostAsJsonAsync("/api/v1/admin/products",
-            new { categoryId, brandId, name = "Sản phẩm thử", description = "Mô tả", specificationsJson = "{\"ram\":\"8GB\"}" }, Json);
+            new
+            {
+                categoryId,
+                brandId,
+                name = "Sản phẩm thử",
+                description = "Mô tả",
+                specificationsJson = "{\"ram\":\"8GB\"}",
+                variants = new[] { new { sku = $"UPDATE-{Guid.NewGuid():N}", color = "Den", capacity = "128GB", price = 9_876_543, stockQuantity = 1 } }
+            },
+            Json);
         product.StatusCode.Should().Be(HttpStatusCode.Created);
         var productId = (await product.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data").GetProperty("id").GetInt64();
 
