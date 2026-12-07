@@ -187,6 +187,35 @@ public class CatalogAdminApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Updating_product_changes_category_and_brand_and_preserves_omitted_specifications()
+    {
+        var (categoryId, brandId) = await GetCatalogReferenceIdsAsync();
+        var product = await _staffClient.PostAsJsonAsync("/api/v1/admin/products",
+            new { categoryId, brandId, name = "Sản phẩm thử", description = "Mô tả", specificationsJson = "{\"ram\":\"8GB\"}" }, Json);
+        product.StatusCode.Should().Be(HttpStatusCode.Created);
+        var productId = (await product.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data").GetProperty("id").GetInt64();
+
+        var newCategory = await _staffClient.PostAsJsonAsync("/api/v1/admin/categories",
+            new { name = $"Danh mục {Guid.NewGuid():N}" }, Json);
+        var newBrand = await _staffClient.PostAsJsonAsync("/api/v1/admin/brands",
+            new { name = $"Hãng {Guid.NewGuid():N}" }, Json);
+        newCategory.StatusCode.Should().Be(HttpStatusCode.Created);
+        newBrand.StatusCode.Should().Be(HttpStatusCode.Created);
+        var newCategoryId = (await newCategory.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data").GetProperty("id").GetInt64();
+        var newBrandId = (await newBrand.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data").GetProperty("id").GetInt64();
+
+        var updated = await _staffClient.PutAsJsonAsync($"/api/v1/admin/products/{productId}",
+            new { categoryId = newCategoryId, brandId = newBrandId, name = "Tên mới", description = "Mô tả mới", isActive = true }, Json);
+
+        updated.StatusCode.Should().Be(HttpStatusCode.OK);
+        var stored = await _staffClient.GetFromJsonAsync<JsonElement>($"/api/v1/products/{productId}", Json);
+        var data = stored.GetProperty("data");
+        data.GetProperty("categoryId").GetInt64().Should().Be(newCategoryId);
+        data.GetProperty("brandId").GetInt64().Should().Be(newBrandId);
+        data.GetProperty("specificationsJson").GetString().Should().Contain("8GB");
+    }
+
+    [Fact]
     public async Task Creating_product_with_duplicate_sku_returns_conflict()
     {
         var (categoryId, brandId) = await GetCatalogReferenceIdsAsync();

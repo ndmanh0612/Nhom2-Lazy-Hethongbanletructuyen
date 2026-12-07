@@ -19,7 +19,7 @@ public class Product : AggregateRoot<long>
 
     protected Product() { }
 
-    public static Product Create(long categoryId, long brandId, string name, string description, string specificationsJson = "{}")
+    public static Product Create(long categoryId, long brandId, string name, string description, string? specificationsJson = null)
     {
         return new Product
         {
@@ -42,6 +42,13 @@ public class Product : AggregateRoot<long>
     public void AddImage(ProductImage image)
     {
         _images.Add(image);
+    }
+
+    public void UpdateCategoryAndBrand(long categoryId, long brandId)
+    {
+        CategoryId = categoryId;
+        BrandId = brandId;
+        Touch();
     }
 
     public void UpdateInfo(string name, string description, string specificationsJson, bool isActive)

@@ -611,7 +611,9 @@ public class CatalogService : ICatalogService
 
         await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
 
-        product.UpdateInfo(request.Name, request.Description, request.SpecificationsJson, request.IsActive);
+        product.UpdateCategoryAndBrand(request.CategoryId, request.BrandId);
+        product.UpdateInfo(request.Name, request.Description,
+            request.SpecificationsJson ?? product.SpecificationsJson, request.IsActive);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var category = await _dbContext.Categories.FindAsync([product.CategoryId], cancellationToken);
