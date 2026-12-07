@@ -23,6 +23,101 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("PhoneStore.BuildingBlocks.Infrastructure.Audit.AuditLogEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<long?>("ActorId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ChangesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("OccurredAt", "Id");
+
+                    b.ToTable("audit_logs", "audit", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.BankTransferReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("BankTransactionId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("ConfirmedBy")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BankTransactionId")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("bank_transfer_receipts", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_bank_receipts_amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("ck_bank_receipts_kind", "\"Kind\" IN ('PAYMENT', 'REFUND')");
+                        });
+                });
+
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.Order", b =>
                 {
                     b.Property<long>("Id")
@@ -30,6 +125,22 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("BankAccountName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("BankAccountNumber")
+                        .HasMaxLength(19)
+                        .HasColumnType("character varying(19)");
+
+                    b.Property<string>("BankBin")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("CancelReason")
                         .HasMaxLength(500)
@@ -76,6 +187,11 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("ReceiverName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -109,23 +225,47 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("TransferReference")
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CartId");
 
-                    b.HasIndex("CustomerId");
-
                     b.HasIndex("OrderNumber")
                         .IsUnique();
 
+                    b.HasIndex("TransferReference")
+                        .IsUnique();
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
                     b.HasIndex("Status", "CreatedAt");
 
-                    b.ToTable("orders", "ordering");
+                    b.ToTable("orders", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_orders_amounts", "\"Subtotal\" >= 0 AND \"ShippingFee\" >= 0 AND \"TotalAmount\" >= 0");
+
+                            t.HasCheckConstraint("ck_orders_payment_method", "\"PaymentMethod\" IN ('COD', 'QR')");
+
+                            t.HasCheckConstraint("ck_orders_payment_status", "\"PaymentStatus\" IN ('UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED')");
+
+                            t.HasCheckConstraint("ck_orders_qr_account", "\"PaymentMethod\" <> 'QR' OR (\"TransferReference\" IS NOT NULL AND \"BankBin\" IS NOT NULL AND \"BankAccountNumber\" IS NOT NULL AND \"BankAccountName\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_orders_status", "\"Status\" IN ('PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'DELIVERY_FAILED', 'CANCELLED')");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.OrderItem", b =>
@@ -172,7 +312,12 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrderId");
 
-                    b.ToTable("order_items", "ordering");
+                    b.ToTable("order_items", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_items_quantity", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("ck_order_items_unit_price", "\"UnitPrice\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.OrderStatusHistory", b =>
@@ -187,6 +332,9 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<long?>("ChangedBy")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -219,6 +367,60 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrderId");
 
                     b.ToTable("order_status_histories", "ordering");
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Order.Infrastructure.Persistence.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextAttemptAt", "OccurredAt")
+                        .HasFilter("\"ProcessedAt\" IS NULL");
+
+                    b.HasIndex("OrderId", "EventType")
+                        .IsUnique();
+
+                    b.ToTable("outbox_messages", "ordering");
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.BankTransferReceipt", b =>
+                {
+                    b.HasOne("PhoneStore.Modules.Order.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.OrderItem", b =>

@@ -19,6 +19,12 @@ public class InventoryDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.Entity<RestoredOrder>(entity =>
+        {
+            entity.ToTable("restored_orders");
+            entity.HasKey(x => x.OrderId);
+            entity.Property(x => x.OrderId).ValueGeneratedNever();
+        });
 
         modelBuilder.Entity<ProductStock>(entity =>
         {
@@ -30,6 +36,7 @@ public class InventoryDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
             entity.HasIndex(e => e.ProductVariantId).IsUnique();
+            entity.ToTable(t => t.HasCheckConstraint("ck_product_stocks_quantity", "\"StockQuantity\" >= 0"));
         });
 
         // N2LHTBLTT-21 (FR-14): Nhật ký tồn kho.
@@ -51,4 +58,9 @@ public class InventoryDbContext : DbContext
             entity.HasIndex(e => new { e.Type, e.CreatedAt });
         });
     }
+}
+
+public sealed class RestoredOrder
+{
+    public long OrderId { get; set; }
 }

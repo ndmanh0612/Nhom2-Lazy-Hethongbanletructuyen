@@ -57,26 +57,31 @@ public class ReportingService : IReportingService
 
         if (fromDate.HasValue)
         {
-            query = query.Where(o => (o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromDate.Value);
         }
 
         if (toDate.HasValue)
         {
-            query = query.Where(o => (o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toDate.Value);
         }
 
-        var deliveredOrders = await query
-            .Select(o => new { o.Subtotal, o.ShippingFee, o.TotalAmount })
-            .ToListAsync(cancellationToken);
-
-        long totalRevenue = deliveredOrders.Sum(o => o.Subtotal);
-        long totalShippingFee = deliveredOrders.Sum(o => o.ShippingFee);
-        int deliveredOrderCount = deliveredOrders.Count;
+        // Tính SUM / COUNT ngay trên PostgreSQL, không kéo từng đơn về RAM.
+        // Sau bộ lọc chỉ còn đơn DELIVERED nên GroupBy(Status) cho đúng 1 nhóm (hoặc 0
+        // nhóm nếu không có đơn) — dùng cột thật thay vì GroupBy hằng số cho SQL gọn.
+        var totals = await query
+            .GroupBy(o => o.Status)
+            .Select(g => new
+            {
+                Revenue = g.Sum(o => o.Subtotal),
+                ShippingFee = g.Sum(o => o.ShippingFee),
+                Count = g.Count()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
         return Result.Success(new RevenueReportDto(
-            totalRevenue,
-            totalShippingFee,
-            deliveredOrderCount,
+            totals?.Revenue ?? 0,
+            totals?.ShippingFee ?? 0,
+            totals?.Count ?? 0,
             fromDate,
             toDate));
     }

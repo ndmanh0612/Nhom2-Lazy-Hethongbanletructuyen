@@ -52,7 +52,10 @@ namespace PhoneStore.Modules.Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductVariantId")
                         .IsUnique();
 
-                    b.ToTable("product_stocks", "inventory");
+                    b.ToTable("product_stocks", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_stocks_quantity", "\"StockQuantity\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("PhoneStore.Modules.Inventory.Domain.Entities.StockMovement", b =>
@@ -109,6 +112,16 @@ namespace PhoneStore.Modules.Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("Type", "CreatedAt");
 
                     b.ToTable("stock_movements", "inventory");
+                });
+
+            modelBuilder.Entity("PhoneStore.Modules.Inventory.Infrastructure.Persistence.RestoredOrder", b =>
+                {
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrderId");
+
+                    b.ToTable("restored_orders", "inventory");
                 });
 #pragma warning restore 612, 618
         }

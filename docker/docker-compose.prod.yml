@@ -17,6 +17,8 @@ services:
     image: postgres:16-alpine
     container_name: phonestore-postgres
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -37,6 +39,8 @@ services:
       dockerfile: docker/Dockerfile.api
     container_name: phonestore-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,10 +54,35 @@ services:
       Authentication__AllowDevelopmentSigningKey: "false"
       Authentication__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-60}
       Authentication__RefreshTokenDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
+      Payments__BankTransfer__Enabled: ${QR_PAYMENT_ENABLED:-false}
+      Payments__BankTransfer__BankBin: ${QR_BANK_BIN:-}
+      Payments__BankTransfer__BankName: ${QR_BANK_NAME:-}
+      Payments__BankTransfer__AccountNumber: ${QR_BANK_ACCOUNT_NUMBER:-}
+      Payments__BankTransfer__AccountName: ${QR_BANK_ACCOUNT_NAME:-}
+      Payments__SePay__Enabled: ${SEPAY_ENABLED:-false}
+      Payments__SePay__Environment: ${SEPAY_ENVIRONMENT:-sandbox}
+      Payments__SePay__MerchantId: ${SEPAY_MERCHANT_ID:-}
+      Payments__SePay__MerchantSecretKey: ${SEPAY_MERCHANT_SECRET_KEY:-}
+      Payments__SePay__IpnSecretKey: ${SEPAY_IPN_SECRET_KEY:-}
+      Payments__SePay__PublicOrigin: ${PUBLIC_ORIGIN:-https://phonestore.lazi.id.vn}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
-      Swagger__Enabled: "true"
+      Database__AutoSeedSample: "true"
+      Database__AutoSeedFlashSale: "true"
+      # Chỉ tin X-Forwarded-For từ mạng Docker nội bộ (nginx), xem TrustedProxyRegistration.
+      ReverseProxy__KnownNetworks__0: "172.30.42.0/24"
+      # Swagger tắt mặc định trên production (lộ toàn bộ API). Bật tạm: SWAGGER_ENABLED=true trong env.prod.
+      Swagger__Enabled: ${SWAGGER_ENABLED:-false}
+      # Khoá tài khoản mẫu còn mật khẩu công khai; lấy lại admin bằng BOOTSTRAP_ADMIN_PASSWORD (>= 12 ký tự).
+      Security__BootstrapAdminPassword: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      Security__AllowDemoAccounts: ${ALLOW_DEMO_ACCOUNTS:-false}
       Cors__AllowedOrigins__0: ${PUBLIC_ORIGIN:-http://localhost}
+      # Lưu ảnh upload trên MinIO (N2LHTBLTT-30/31). Ảnh public qua nginx: <PUBLIC_ORIGIN>/phonestore-images/...
+      MinioStorage__Endpoint: http://minio:9000
+      MinioStorage__AccessKey: ${MINIO_ROOT_USER:?Thiếu MINIO_ROOT_USER trong file env.prod}
+      MinioStorage__SecretKey: ${MINIO_ROOT_PASSWORD:?Thiếu MINIO_ROOT_PASSWORD trong file env.prod}
+      MinioStorage__BucketName: phonestore-images
+      MinioStorage__PublicBaseUrl: ${PUBLIC_ORIGIN:-http://localhost}
     expose:
       - "8080"
     networks:
@@ -65,16 +94,80 @@ services:
       dockerfile: docker/Dockerfile.nginx
     container_name: phonestore-web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - api
+      - minio
     ports:
       - "${WEB_PORT:-80}:80"
+      - "${WEB_SSL_PORT:-443}:443"
+    volumes:
+      # NGINX_CONF=nginx.ssl.conf để bật HTTPS (xem docs/DEPLOY.md mục 9).
+      - ./${NGINX_CONF:-nginx.conf}:/etc/nginx/conf.d/phonestore.conf:ro
+      - ../certbot-www:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    networks:
+      - phonestore-net
+
+  # MinIO (S3-compatible): lưu ảnh sản phẩm admin upload. Chỉ chạy trong mạng nội bộ Docker,
+  # không mở cổng ra ngoài; nginx chuyển tiếp /phonestore-images/ để trình duyệt tải ảnh.
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: phonestore-minio
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Thiếu MINIO_ROOT_USER trong file env.prod}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Thiếu MINIO_ROOT_PASSWORD trong file env.prod}
+    volumes:
+      - miniodata:/data
+    expose:
+      - "9000"
+    networks:
+      - phonestore-net
+
+  # Cloudflare Tunnel (tuỳ chọn): đưa web ra Internet qua Cloudflare, không cần mở cổng 80/443.
+  # Chạy kèm: --profile cloudflare  (cần CLOUDFLARE_TUNNEL_TOKEN, xem docs/DEPLOY.md mục 10).
+  cloudflared:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: phonestore-cloudflared
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    profiles: ["cloudflare"]
+    command: tunnel --no-autoupdate --url http://web:80 run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+    networks:
+      - phonestore-net
+
+  # Quick tunnel (demo nhanh, không cần tài khoản): URL ngẫu nhiên *.trycloudflare.com in trong log.
+  # Chạy kèm: --profile cloudflare-quick
+  cloudflared-quick:
+    image: cloudflare/cloudflared:2024.12.2
+    container_name: phonestore-cloudflared-quick
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    profiles: ["cloudflare-quick"]
+    command: tunnel --no-autoupdate --url http://web:80
+    depends_on:
+      - web
     networks:
       - phonestore-net
 
 volumes:
   pgdata:
+  miniodata:
 
 networks:
   phonestore-net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.42.0/24

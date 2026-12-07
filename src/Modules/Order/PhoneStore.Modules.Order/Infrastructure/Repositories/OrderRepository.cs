@@ -25,6 +25,14 @@ public class OrderRepository : IOrderRepository
             .FirstOrDefaultAsync(order => order.Id == orderId, cancellationToken);
     }
 
+    public Task<OrderEntity?> GetByIdForCustomerAsync(long orderId, long customerId, CancellationToken cancellationToken = default)
+    {
+        return _dbContext.Orders
+            .Include(order => order.Items)
+            .Include(order => order.StatusHistories)
+            .FirstOrDefaultAsync(order => order.Id == orderId && order.CustomerId == customerId, cancellationToken);
+    }
+
     public Task<OrderEntity?> GetByOrderNumberAsync(string orderNumber, CancellationToken cancellationToken = default)
     {
         var normalizedOrderNumber = orderNumber.Trim().ToUpperInvariant();
@@ -129,5 +137,10 @@ public class OrderRepository : IOrderRepository
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         return _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public void ClearTracking()
+    {
+        _dbContext.ChangeTracker.Clear();
     }
 }

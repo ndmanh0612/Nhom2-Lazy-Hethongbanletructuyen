@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace PhoneStore.IntegrationTests;
 
@@ -85,6 +86,19 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.ConfigureServices(services =>
+        {
+            services.Configure<PhoneStore.Modules.Order.Application.Payments.BankTransferOptions>(options =>
+            {
+                options.Enabled = true;
+                options.BankBin = "970422";
+                options.BankName = "TEST BANK";
+                options.AccountNumber = "0123456789";
+                options.AccountName = "TEST ACCOUNT";
+            });
+            services.AddScoped<MediatR.INotificationHandler<PhoneStore.BuildingBlocks.Contracts.Order.OrderCancelled>, FailOnceOrderCancelledHandler>();
+            services.AddControllers().AddApplicationPart(typeof(SecurityProbeController).Assembly);
+        });
     }
 }
 

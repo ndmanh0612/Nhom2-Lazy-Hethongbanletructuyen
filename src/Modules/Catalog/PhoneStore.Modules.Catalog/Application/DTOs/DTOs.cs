@@ -23,7 +23,13 @@ public record ProductVariantDto(
     string Capacity,
     long Price,
     int StockQuantity,
-    bool IsActive
+    bool IsActive,
+    string? ImageUrl = null,
+    long? OriginalPrice = null,
+    long? FlashPrice = null,
+    DateTimeOffset? FlashEndsAt = null,
+    int? FlashRemaining = null,
+    int? FlashPerUserLimit = null
 );
 
 public record ProductImageDto(long Id, string ImageUrl, int SortOrder);

@@ -46,7 +46,7 @@ const Pages = (() => {
 
             <section class="section" style="padding-top:0">
                 <div class="container">
-                    ${UI.flashSaleSection()}
+                    <div id="home-flash-sale"></div>
                 </div>
             </section>
 
@@ -107,51 +107,16 @@ const Pages = (() => {
                         <p>Các chức năng hỗ trợ mua sắm</p>
                     </div>
                     <div class="promo-grid">
-                        <a class="promo-tile" href="#/tra-gop"><b>💳 Trả góp 0%</b><span>Trả trước 0 đồng, duyệt online</span></a>
-                        <a class="promo-tile promo-tile--blue" href="#/khuyen-mai"><b>🎁 Mã giảm giá</b><span>Nhập mã ưu đãi tại bước thanh toán</span></a>
-                        <a class="promo-tile promo-tile--green" href="#/cua-hang"><b>📍 Cửa hàng gần bạn</b><span>40 chi nhánh trên toàn quốc</span></a>
+                        <a class="promo-tile" href="#/flash-sale"><b>⚡ Flash sale</b><span>Săn deal giá sốc theo khung giờ</span></a>
+                        <a class="promo-tile promo-tile--blue" href="#/yeu-thich"><b>♥ Yêu thích</b><span>Lưu các sản phẩm bạn quan tâm</span></a>
+                        <a class="promo-tile promo-tile--green" href="#/so-sanh"><b>⇄ So sánh</b><span>Đối chiếu thông số &amp; giá bán</span></a>
                         <a class="promo-tile promo-tile--amber" href="#/tra-cuu-don-hang"><b>🚚 Theo dõi đơn</b><span>Tra cứu trạng thái vận chuyển</span></a>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:44px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Tin tức &amp; kinh nghiệm</h2>
-                        <p>Cập nhật mẹo chọn máy và tin công nghệ</p>
-                    </div>
-                    ${UI.mockBanner('Trang tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                    <div class="news-grid">
-                        ${Mock.newsArticles.map(article => `
-                            <a class="news-card" href="#/huong-dan">
-                                <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                                <b>${escapeHtml(article.title)}</b>
-                                <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                            </a>`).join('')}
-                    </div>
-                </div>
-            </section>
-
-            <section class="section" style="padding-top:0;padding-bottom:52px">
-                <div class="container">
-                    <div class="section__head">
-                        <h2>Câu hỏi thường gặp</h2>
-                        <p>Giải đáp nhanh cho khách hàng</p>
-                    </div>
-                    ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    <div class="faq-list">
-                        ${Mock.faqs.map(faq => `
-                            <details class="faq-item">
-                                <summary>${escapeHtml(faq.question)}</summary>
-                                <p>${escapeHtml(faq.answer)}</p>
-                            </details>`).join('')}
                     </div>
                 </div>
             </section>`);
 
         UI.bindCarousel('banner-carousel');
-        UI.bindCountdown(document.getElementById('flash-sale'), Date.now() + Mock.flashSale.endsAtHours * 3600 * 1000);
+        loadHomeFlashSale();
     }
 
     /* ================= PRODUCT LIST ================= */
@@ -313,44 +278,28 @@ const Pages = (() => {
             .sort((a, b) => (Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0)) || (Number(a.id ?? 0) - Number(b.id ?? 0)));
         const priceSummary = UI.getProductPriceSummary(product);
 
-        let selectedVariant = variants.find(variant => variant.isActive) || variants[0] || null;
-
-        const variantButtons = variants.map(variant => `
-            <button class="option" data-variant="${variant.id}" data-price="${variant.price}" data-stock="${variant.stockQuantity}"
-                    data-sku="${escapeHtml(variant.sku)}" data-color="${escapeHtml(variant.color)}" data-capacity="${escapeHtml(variant.capacity)}">
-                ${escapeHtml(variant.color)} · ${escapeHtml(variant.capacity)}
-            </button>`).join('');
-
-        const imagesHtml = images.length
-            ? images.map((image, index) => `
-                <button class="${index === 0 ? 'is-active' : ''}" data-image="${escapeHtml(image.imageUrl)}">
-                    <img src="${escapeHtml(image.imageUrl)}" alt="${escapeHtml(product.name)}">
-                </button>`).join('')
-            : '';
+        // ----- SKU: nhóm theo phiên bản (dung lượng/cấu hình) → màu sắc -----
+        const activeVariants = variants.filter(variant => variant.isActive !== false);
+        const capacityOf = variant => variant.capacity || 'Tiêu chuẩn';
+        const capacities = [...new Set(activeVariants.map(capacityOf))]
+            .map(label => ({ label, minPrice: Math.min(...activeVariants.filter(v => capacityOf(v) === label).map(v => v.price)) }))
+            .sort((x, y) => x.minPrice - y.minPrice);
+        const pickDefault = list => list.find(v => v.stockQuantity > 0) || list[0] || null;
+        let selectedVariant = capacities.length
+            ? pickDefault(activeVariants.filter(v => capacityOf(v) === capacities[0].label))
+            : null;
 
         const mainImage = UI.getProductMainImage(product);
+        const galleryUrls = [...new Set([
+            ...images.map(image => image.imageUrl),
+            ...activeVariants.map(variant => variant.imageUrl).filter(Boolean)
+        ])];
+        const imagesHtml = galleryUrls.map((url, index) => `
+                <button class="${index === 0 ? 'is-active' : ''}" data-image="${escapeHtml(url)}">
+                    <img src="${escapeHtml(url)}" alt="${escapeHtml(product.name)}" loading="lazy">
+                </button>`).join('');
 
         const specs = UI.parseSpecifications(product.specificationsJson);
-
-        const installmentBasePrice = selectedVariant ? selectedVariant.price : (priceSummary.minPrice || 0);
-        const installmentRows = Mock.installmentPlan(installmentBasePrice).map(plan => `
-            <tr>
-                <td>${escapeHtml(plan.bank)}</td>
-                <td>${plan.months} tháng · ${plan.rate}%</td>
-                <td><b>${formatCurrency(plan.monthlyAmount)}</b>/tháng</td>
-                <td>${escapeHtml(plan.note)}</td>
-            </tr>`).join('');
-
-        const reviews = Mock.reviews.map(review => `
-            <div class="order-item-row" style="align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)">
-                <div style="flex:1">
-                    <b>${escapeHtml(review.author)}</b>
-                    <span style="margin-left:8px;color:var(--amber);font-size:12px">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</span>
-                    <span style="display:block;color:var(--ink-soft);font-size:12px">${escapeHtml(review.date)} · ${escapeHtml(review.variant)}</span>
-                    <p style="margin:6px 0 0;font-size:13.5px"><b>${escapeHtml(review.title)}</b> — ${escapeHtml(review.body)}</p>
-                </div>
-                <span class="badge badge--muted">👍 ${review.likes}</span>
-            </div>`).join('');
 
         UI.render(`
             ${UI.breadcrumb([
@@ -365,38 +314,47 @@ const Pages = (() => {
                         <div class="detail__main-image" id="main-image">
                             ${mainImage
                                 ? `<img src="${escapeHtml(mainImage)}" alt="${escapeHtml(product.name)}" style="max-height:100%;object-fit:contain">`
-                                : `<div class="product-card__thumb" style="font-size:64px">${escapeHtml((product.name || '?').charAt(0).toUpperCase())}</div>`}
+                                : UI.placeholderThumb(product, true)}
                         </div>
                         <div class="detail__thumbs">${imagesHtml}</div>
                     </div>
 
                     <div>
-                        <h1 class="detail__title">${escapeHtml(product.name)}</h1>
+                        <h1 class="detail__title" id="detail-title">${escapeHtml(product.name)}</h1>
                         <div class="detail__sub">
                             Thương hiệu: <b>${escapeHtml(product.brandName || '')}</b> ·
                             Danh mục: <b>${escapeHtml(product.categoryName || '')}</b> ·
-                            Mã sản phẩm: <span id="sku-label">${selectedVariant ? escapeHtml(selectedVariant.sku) : '—'}</span>
+                            SKU: <span id="sku-label">${selectedVariant ? escapeHtml(selectedVariant.sku) : '—'}</span>
                         </div>
 
-                        <div class="detail__price-box">
-                            <div class="detail__price" id="detail-price">${selectedVariant ? formatCurrency(selectedVariant.price) : escapeHtml(priceSummary.text)}</div>
-                            <div class="detail__save" id="detail-stock">${selectedVariant ? (selectedVariant.stockQuantity > 0 ? `Còn ${selectedVariant.stockQuantity} sản phẩm` : 'Tạm hết hàng') : 'Chưa có phiên bản khả dụng'}</div>
-                        </div>
+                        <div class="sku-price" id="sku-price"></div>
+
+                        ${capacities.length > 1 || (capacities[0] && capacities[0].label !== 'Tiêu chuẩn') ? `
+                        <div class="detail__row">
+                            <h4>Phiên bản</h4>
+                            <div class="sku-caps" id="sku-caps">
+                                ${capacities.map(cap => `
+                                    <button type="button" class="sku-cap" data-cap="${escapeHtml(cap.label)}">
+                                        <strong>${escapeHtml(cap.label)}</strong>
+                                        <span>${formatCurrency(cap.minPrice)}</span>
+                                    </button>`).join('')}
+                            </div>
+                        </div>` : ''}
 
                         <div class="detail__row">
-                            <h4>Màu sắc & dung lượng</h4>
-                            <div class="option-list" id="variant-options">${variantButtons}</div>
-                        </div>
-
-                        <div class="detail__promo">
-                            🎁 <b>Ưu đãi đang có:</b> Giảm ngay 500.000đ cho đơn từ 5 triệu (mã <b>PHONE500</b>) · Trả góp 0% hạn 12 tháng.
+                            <h4>Màu sắc</h4>
+                            <div class="sku-colors" id="sku-colors"></div>
                         </div>
 
                         <div class="detail__actions">
-                            <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
-                            <button class="btn btn--outline" id="btn-buy-now" ${selectedVariant ? '' : 'disabled'}>Mua ngay</button>
-                            <button class="btn btn--ghost" id="btn-wishlist">♡ Yêu thích</button>
-                            <button class="btn btn--ghost" id="btn-compare" type="button" data-compare-id="${product.id}">⇄ So sánh</button>
+                            <div class="detail__cta">
+                                <button class="btn btn--primary" id="btn-add-cart" ${selectedVariant ? '' : 'disabled'}>Thêm vào giỏ hàng</button>
+                                <button class="btn btn--outline" id="btn-buy-now" ${selectedVariant ? '' : 'disabled'}>Mua ngay</button>
+                            </div>
+                            <div class="detail__aux">
+                                <button class="btn btn--ghost" id="btn-wishlist">♡ Yêu thích</button>
+                                <button class="btn btn--ghost" id="btn-compare" type="button" data-compare-id="${product.id}">⇄ So sánh</button>
+                            </div>
                         </div>
 
                         <div class="detail__row" style="margin-top:20px">
@@ -420,46 +378,83 @@ const Pages = (() => {
                             </tbody>
                         </table>` : ''}
 
-                    <h3>Trả góp không tốn phí</h3>
-                    ${UI.mockBanner('Dữ liệu trả góp được mô phỏng, backend chưa có endpoint hỗ trợ.')}
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Trả hàng tháng</th><th>Ghi chú</th></tr></thead>
-                        <tbody>${installmentRows}</tbody>
-                    </table>
-
                     <h3>Đánh giá sản phẩm</h3>
-                    ${UI.mockBanner('Đánh giá và bình luận chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                    ${reviews}
-
-                    <h3>Lịch sử giá</h3>
-                    ${UI.mockBanner('Lịch sử giá được mô phỏng từ giá hiện tại.')}
-                    <table class="spec-table">
-                        <tbody>
-                            ${Mock.priceHistory(product).map(row => `
-                                <tr><td>${escapeHtml(row.period)}</td><td><b>${formatCurrency(row.price)}</b></td><td>${escapeHtml(row.note)}</td></tr>`).join('')}
-                        </tbody>
-                    </table>
+                    <div id="reviews-box"><p class="field__hint">Đang tải đánh giá…</p></div>
                 </div>
             </div>`);
 
-        // Variant selection
-        document.querySelectorAll('[data-variant]').forEach(node => node.addEventListener('click', () => {
-            document.querySelectorAll('[data-variant]').forEach(item => item.classList.remove('is-active'));
-            node.classList.add('is-active');
-            selectedVariant = {
-                id: Number(node.dataset.variant),
-                sku: node.dataset.sku,
-                color: node.dataset.color,
-                capacity: node.dataset.capacity,
-                price: Number(node.dataset.price),
-                stockQuantity: Number(node.dataset.stock)
-            };
-            document.getElementById('detail-price').textContent = formatCurrency(selectedVariant.price);
-            document.getElementById('detail-stock').textContent = selectedVariant.stockQuantity > 0
-                ? `Còn ${selectedVariant.stockQuantity} sản phẩm`
-                : 'Tạm hết hàng';
-            document.getElementById('sku-label').textContent = selectedVariant.sku;
+        // ----- Chọn phiên bản / màu sắc -----
+        const showImage = url => {
+            if (!url) return;
+            document.getElementById('main-image').innerHTML =
+                `<img src="${escapeHtml(url)}" alt="${escapeHtml(product.name)}" style="max-height:100%;object-fit:contain">`;
+            document.querySelectorAll('[data-image]').forEach(item => item.classList.toggle('is-active', item.dataset.image === url));
+        };
+
+        const renderSku = changeImage => {
+            if (!selectedVariant) {
+                document.getElementById('sku-colors').innerHTML = '<p style="color:var(--ink-soft)">Sản phẩm chưa có phiên bản để bán.</p>';
+                return;
+            }
+            const cap = capacityOf(selectedVariant);
+            document.querySelectorAll('[data-cap]').forEach(btn => btn.classList.toggle('is-active', btn.dataset.cap === cap));
+
+            const colorVariants = activeVariants.filter(v => capacityOf(v) === cap);
+            document.getElementById('sku-colors').innerHTML = colorVariants.map(v => `
+                <button type="button" class="sku-color${v.id === selectedVariant.id ? ' is-active' : ''}${v.stockQuantity > 0 ? '' : ' is-out'}" data-variant="${v.id}">
+                    <img src="${escapeHtml(v.imageUrl || mainImage)}" alt="${escapeHtml(v.color)}" loading="lazy">
+                    <span>
+                        <strong>${escapeHtml(v.color || 'Mặc định')}</strong>
+                        <small>${v.stockQuantity > 0 ? formatCurrency(v.flashPrice && v.flashPrice < v.price ? v.flashPrice : v.price) : 'Tạm hết hàng'}</small>
+                    </span>
+                </button>`).join('');
+            document.querySelectorAll('#sku-colors [data-variant]').forEach(node => node.addEventListener('click', () => {
+                selectedVariant = activeVariants.find(v => v.id === Number(node.dataset.variant));
+                renderSku(true);
+            }));
+
+            const v = selectedVariant;
+            const isFlash = Boolean(v.flashPrice) && v.flashPrice < v.price;
+            const nowPrice = isFlash ? v.flashPrice : v.price;
+            const oldPrice = isFlash ? v.price : v.originalPrice;
+            const discount = oldPrice && oldPrice > nowPrice ? Math.round((1 - nowPrice / oldPrice) * 100) : 0;
+            document.getElementById('sku-price').innerHTML = `
+                ${isFlash ? `<div class="sku-flash">⚡ <b>Flash Sale</b> · Kết thúc sau ${UI.countdownMarkup()} · Còn ${v.flashRemaining} suất · Tối đa ${v.flashPerUserLimit}/người</div>` : ''}
+                <div class="sku-price__main">
+                    <div class="sku-price__now">${formatCurrency(nowPrice)}</div>
+                    ${discount ? `<div class="sku-price__old"><del>${formatCurrency(oldPrice)}</del><span class="sku-price__badge">-${discount}%</span></div>` : ''}
+                </div>
+                <div class="sku-price__or">Hoặc</div>
+                <div class="sku-price__inst">
+                    <div><b>${formatCurrency(Math.round(nowPrice / 12 / 100) * 100)}</b> /tháng</div>
+                    <small>12 tháng, lãi suất 0%</small>
+                </div>
+                <div class="sku-price__stock${v.stockQuantity > 0 ? '' : ' is-out'}">
+                    ${v.stockQuantity > 0 ? `✔ Còn hàng (${v.stockQuantity} sản phẩm)` : '✖ Tạm hết hàng'}
+                </div>`;
+
+            if (isFlash) {
+                // Hết giờ flash sale thì dựng lại trang để về giá thường.
+                UI.bindCountdown(document.getElementById('sku-price'), Date.parse(v.flashEndsAt), () => productDetail(params));
+            }
+
+            const suffix = cap !== 'Tiêu chuẩn' && !product.name.includes(cap) ? ` ${cap}` : '';
+            const colorSuffix = v.color && v.color !== 'Mặc định' ? ` - ${v.color}` : '';
+            document.getElementById('detail-title').textContent = `${product.name}${suffix}${colorSuffix}`;
+            document.getElementById('sku-label').textContent = v.sku;
+            const outOfStock = v.stockQuantity <= 0;
+            document.getElementById('btn-add-cart').disabled = outOfStock;
+            document.getElementById('btn-buy-now').disabled = outOfStock;
+            if (changeImage) showImage(v.imageUrl);
+        };
+
+        document.querySelectorAll('[data-cap]').forEach(btn => btn.addEventListener('click', () => {
+            const list = activeVariants.filter(v => capacityOf(v) === btn.dataset.cap);
+            selectedVariant = list.find(v => v.color === (selectedVariant && selectedVariant.color) && v.stockQuantity > 0)
+                || pickDefault(list);
+            renderSku(true);
         }));
+        renderSku(true);
 
         // Image gallery
         document.querySelectorAll('[data-image]').forEach(node => node.addEventListener('click', () => {
@@ -476,13 +471,87 @@ const Pages = (() => {
                 window.location.hash = '#/thanh-toan';
             }
         });
+        loadReviews(product.id);
         document.getElementById('btn-wishlist').addEventListener('click', () => {
             const list = Mock.toggleWishlist(product.id);
+            App.pushWishlist(product.id, list.includes(product.id));
             UI.toast(list.includes(product.id) ? 'Đã thêm vào danh sách yêu thích.' : 'Đã bỏ khỏi danh sách yêu thích.', 'success');
         });
         document.getElementById('btn-compare').addEventListener('click', () => {
             App.compareProducts(product);
         });
+    }
+
+    /** Tải và hiển thị đánh giá thật từ API, kèm form gửi đánh giá cho người đã đăng nhập. */
+    async function loadReviews(productId) {
+        const box = document.getElementById('reviews-box');
+        if (!box) return;
+        let data;
+        try {
+            data = await Api.engagement.getReviews(productId);
+        } catch (error) {
+            box.innerHTML = `<p class="field__hint">${escapeHtml(error.message || 'Không tải được đánh giá.')}</p>`;
+            return;
+        }
+
+        const me = Api.getUser();
+        const mine = me ? data.items.find(r => r.userId === me.id) : null;
+        const list = data.items.map(review => `
+            <div class="order-item-row" style="align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)">
+                <div style="flex:1">
+                    <b>${escapeHtml(review.reviewerName)}</b>
+                    <span style="margin-left:8px;color:var(--amber);font-size:12px">${'★'.repeat(review.rating)}${'☆'.repeat(5 - review.rating)}</span>
+                    <span style="display:block;color:var(--ink-soft);font-size:12px">${new Date(review.createdAt).toLocaleDateString('vi-VN')}</span>
+                    ${review.comment ? `<p style="margin:6px 0 0;font-size:13.5px">${escapeHtml(review.comment)}</p>` : ''}
+                </div>
+            </div>`).join('');
+
+        const form = Api.isAuthenticated() ? `
+            <form id="review-form" class="form" style="margin-top:14px">
+                <label class="field"><span class="field__label">Số sao</span>
+                    <select name="rating">${[5, 4, 3, 2, 1].map(n => `<option value="${n}" ${mine && mine.rating === n ? 'selected' : ''}>${n} sao</option>`).join('')}</select>
+                </label>
+                <label class="field"><span class="field__label">Nhận xét</span>
+                    <textarea name="comment" rows="3" maxlength="1000" placeholder="Chia sẻ trải nghiệm của bạn">${mine ? escapeHtml(mine.comment) : ''}</textarea>
+                </label>
+                <div class="form__error" id="review-error" hidden></div>
+                <button class="btn btn--primary" type="submit">${mine ? 'Cập nhật đánh giá' : 'Gửi đánh giá'}</button>
+                ${mine ? '<button class="btn btn--ghost" type="button" id="review-delete">Xoá đánh giá</button>' : ''}
+            </form>`
+            : '<p class="field__hint" style="margin-top:12px"><a href="#/dang-nhap">Đăng nhập</a> để gửi đánh giá.</p>';
+
+        box.innerHTML = `
+            <p><b>${data.count ? data.averageRating.toFixed(1) + ' / 5' : 'Chưa có đánh giá'}</b>
+               ${data.count ? `<span class="field__hint"> · ${data.count} đánh giá</span>` : ''}</p>
+            ${list}${form}`;
+
+        const reviewForm = document.getElementById('review-form');
+        if (!reviewForm) return;
+        const errorBox = document.getElementById('review-error');
+        reviewForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            errorBox.hidden = true;
+            try {
+                await Api.engagement.saveReview(productId, Number(reviewForm.rating.value), reviewForm.comment.value);
+                UI.toast('Đã lưu đánh giá.', 'success');
+                loadReviews(productId);
+            } catch (error) {
+                errorBox.hidden = false;
+                errorBox.textContent = formatAuthError(error);
+            }
+        });
+        const del = document.getElementById('review-delete');
+        if (del) {
+            del.addEventListener('click', async () => {
+                try {
+                    await Api.engagement.deleteReview(productId);
+                    UI.toast('Đã xoá đánh giá.', 'success');
+                    loadReviews(productId);
+                } catch (error) {
+                    UI.toast(error.message, 'error');
+                }
+            });
+        }
     }
 
     function parseSpecifications(json) {
@@ -559,7 +628,7 @@ const Pages = (() => {
                 <td><button class="btn btn--ghost btn--sm" data-remove-item="${item.id}">Xóa</button></td>
             </tr>`).join('');
 
-        const shippingFee = cartData.subtotal >= 500000 ? 0 : 30000;
+        const shippingFee = cartData.subtotal >= 10000000 ? 0 : 30000;
         const total = cartData.subtotal + shippingFee;
 
         UI.render(`
@@ -583,10 +652,10 @@ const Pages = (() => {
                     <div class="panel__body">
                         <div class="summary-row"><span>Tổng tiền hàng (${cartData.totalQuantity} sản phẩm)</span><b>${formatCurrency(cartData.subtotal)}</b></div>
                         <div class="summary-row"><span>Phí vận chuyển</span><b>${shippingFee === 0 ? 'Miễn phí' : formatCurrency(shippingFee)}</b></div>
-                        ${shippingFee > 0 ? '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0 0">Mua thêm ' + formatCurrency(500000 - cartData.subtotal) + ' để được miễn phí vận chuyển.</p>' : ''}
+                        ${shippingFee > 0 ? '<p style="font-size:12px;color:var(--ink-soft);margin:4px 0 0">Mua thêm ' + formatCurrency(10000000 - cartData.subtotal) + ' để được miễn phí vận chuyển.</p>' : ''}
                         <div class="summary-row summary-row--total"><span>Tổng cộng</span><b>${formatCurrency(total)}</b></div>
                         <a class="btn btn--primary btn--block" href="#/thanh-toan" style="margin-top:14px">Tiến hành thanh toán</a>
-                        <p style="font-size:12px;color:var(--ink-soft);text-align:center;margin:10px 0 0">Thanh toán khi nhận hàng (COD)</p>
+                        <p style="font-size:12px;color:var(--ink-soft);text-align:center;margin:10px 0 0">Chọn COD hoặc chuyển khoản QR tại bước thanh toán.</p>
                     </div>
                 </aside>
             </div>`);
@@ -633,9 +702,10 @@ const Pages = (() => {
 
         UI.loading('Đang chuẩn bị thanh toán...');
 
-        const [cartData, addresses] = await Promise.all([
+        const [cartData, addresses, paymentOptions] = await Promise.all([
             Api.cart.get(),
-            Api.auth.addresses().catch(() => [])
+            Api.auth.addresses().catch(() => []),
+            Api.order.paymentOptions()
         ]);
 
         if (!cartData.items || cartData.items.length === 0) {
@@ -644,7 +714,7 @@ const Pages = (() => {
         }
 
         const selected = addresses[0] || { receiverName: '', receiverPhone: '', addressText: '' };
-        const shippingFee = cartData.subtotal >= 500000 ? 0 : 30000;
+        const shippingFee = cartData.subtotal >= 10000000 ? 0 : 30000;
 
         UI.render(`
             ${UI.breadcrumb([
@@ -677,13 +747,14 @@ const Pages = (() => {
                                     <span class="field__label">Ghi chú cho đơn hàng</span>
                                     <textarea name="note" rows="2" placeholder="Ví dụ: gọi trước khi giao"></textarea>
                                 </label>
-                                <label class="field">
-                                    <span class="field__label">Mã ưu đãi</span>
-                                    <input name="discountCode" placeholder="PHONE500">
-                                    ${UI.mockBanner('Mã ưu đãi chưa được backend xử lý, hiện chỉ mang tính minh hoạ.')}
-                                </label>
+                                <fieldset class="payment-methods">
+                                    <legend>Phương thức thanh toán</legend>
+                                    <label><input type="radio" name="paymentMethod" value="COD" checked> Thanh toán khi nhận hàng (COD)</label>
+                                    ${paymentOptions.qrEnabled ? '<label><input type="radio" name="paymentMethod" value="QR"> Chuyển khoản ngân hàng bằng QR</label>' : ''}
+                                    <p>Thanh toán QR được nhân viên xác nhận sau khi đối soát tiền vào tài khoản.</p>
+                                </fieldset>
                                 <div class="form__error" id="checkout-error" hidden></div>
-                                <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng (COD)</button>
+                                <button class="btn btn--primary btn--block" type="submit" style="padding:13px">Đặt hàng</button>
                             </form>
                         </div>
                     </div>
@@ -733,7 +804,8 @@ const Pages = (() => {
                     receiverName: form.receiverName.value.trim(),
                     receiverPhone: form.receiverPhone.value.trim(),
                     shippingAddress: form.shippingAddress.value.trim(),
-                    note: form.note.value.trim() || null
+                    note: form.note.value.trim() || null,
+                    paymentMethod: form.paymentMethod.value
                 });
                 await App.refreshCartBadge();
                 UI.toast('Đặt hàng thành công!', 'success');
@@ -779,7 +851,7 @@ const Pages = (() => {
     }
 
     function orderCard(order) {
-        const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED';
+        const canCancel = !Api.isStaff() && (order.status === 'PENDING' || order.status === 'CONFIRMED');
         return `
             <div class="order-card">
                 <div class="order-card__head">
@@ -814,7 +886,7 @@ const Pages = (() => {
             if (!reason) return;
             try {
                 await Api.order.cancel(node.dataset.cancelOrder, reason);
-                UI.toast('Đã hủy đơn hàng và hoàn trả tồn kho.', 'success');
+                UI.toast('Đã hủy đơn. Tồn kho sẽ được hoàn sau khi xử lý; khoản QR đã trả sẽ chờ hoàn tiền.', 'success');
                 orders();
             } catch (error) {
                 UI.toast(error.message, 'error');
@@ -830,6 +902,7 @@ const Pages = (() => {
 
         UI.loading('Đang tải chi tiết đơn hàng...');
         const order = await Api.order.detail(params.get('id'));
+        const payment = order.paymentMethod === 'QR' ? await Api.order.payment(order.id) : null;
 
         const timeline = (order.statusHistories || []).map(history => `
             <div class="order-item-row" style="align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)">
@@ -840,7 +913,7 @@ const Pages = (() => {
                 <span style="font-size:12.5px;color:var(--ink-soft)">${formatDate(history.changedAt)}</span>
             </div>`).join('');
 
-        const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED';
+        const canCancel = !Api.isStaff() && (order.status === 'PENDING' || order.status === 'CONFIRMED');
 
         UI.render(`
             ${UI.breadcrumb([
@@ -860,9 +933,10 @@ const Pages = (() => {
                     <div class="info-grid" style="margin:16px 0">
                         <div class="info-tile"><b>Người nhận</b><span>${escapeHtml(order.receiverName)}<br>${escapeHtml(order.receiverPhone)}</span></div>
                         <div class="info-tile"><b>Địa chỉ</b><span>${escapeHtml(order.shippingAddress)}</span></div>
-                        <div class="info-tile"><b>Thanh toán</b><span>${escapeHtml(order.paymentMethod)} · ${order.collectedAmount ? `Đã thu ${formatCurrency(order.collectedAmount)}` : 'Chưa thu'}</span></div>
+                        <div class="info-tile"><b>Thanh toán</b><span>${order.paymentMethod === 'QR' ? 'Chuyển khoản QR' : 'COD'} · ${escapeHtml(paymentLabel(order.paymentStatus))}</span></div>
                     </div>
 
+                    ${payment ? paymentPanel(payment) : ''}
                     ${order.note ? `<p style="font-size:13.5px;color:var(--ink-soft)"><b>Ghi chú:</b> ${escapeHtml(order.note)}</p>` : ''}
 
                     <h3 style="font-size:16px;margin:18px 0 8px">Sản phẩm</h3>
@@ -884,7 +958,7 @@ const Pages = (() => {
 
                     <div class="order-card__foot" style="margin-top:16px">
                         ${canCancel ? '<button class="btn btn--ghost btn--sm" data-cancel-order="' + order.id + '">Hủy đơn</button>' : ''}
-                        <a class="btn btn--outline btn--sm" href="#/don-hang">← Về danh sách đơn</a>
+                        <a class="btn btn--outline btn--sm" href="${Api.isStaff() ? '#/tai-khoan' : '#/don-hang'}">← ${Api.isStaff() ? 'Về trang nhân viên' : 'Về danh sách đơn'}</a>
                     </div>
                 </div>
 
@@ -895,7 +969,6 @@ const Pages = (() => {
 
                 <div class="order-card">
                     <h3 style="font-size:16px;margin:0 0 8px">Theo dõi vận chuyển</h3>
-                    ${UI.mockBanner('Chưa có endpoint tra cứu vận chuyển từ đơn vị vận chuyển.')}
                     <p style="font-size:13.5px;color:var(--ink-soft);margin:0">
                         Đơn vị vận chuyển: <b>${escapeHtml(order.carrier || 'Chưa cập nhật')}</b> ·
                         Mã vận đơn: <b>${escapeHtml(order.trackingNumber || 'Chưa cập nhật')}</b>
@@ -904,6 +977,120 @@ const Pages = (() => {
             </div>`);
 
         bindOrderActions();
+        bindPaymentActions(order.id, payment);
+    }
+
+    function paymentLabel(status) {
+        return ({ UNPAID: 'Chưa thanh toán', PAID: 'Đã thanh toán', REFUND_PENDING: 'Chờ hoàn tiền', REFUNDED: 'Đã hoàn tiền' })[status] || 'Chưa thanh toán';
+    }
+
+    function paymentPanel(payment) {
+        const isStaff = Api.isStaff();
+        const gatewayPayment = payment.confirmationMode === 'SEPAY_GATEWAY';
+        const canConfirm = !gatewayPayment && isStaff && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING';
+        const canRefund = isStaff && payment.paymentStatus === 'REFUND_PENDING';
+        const qr = payment.qrImageDataUrl && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(payment.qrImageDataUrl)
+            ? `<img class="payment-qr" src="${payment.qrImageDataUrl}" alt="Mã QR chuyển khoản cho đơn ${escapeHtml(payment.orderNumber)}" width="280" height="280">` : '';
+        return `<section class="payment-panel" aria-label="Thanh toán chuyển khoản QR">
+            <div><h3>Thanh toán QR · ${escapeHtml(paymentLabel(payment.paymentStatus))}</h3>
+                ${gatewayPayment ? '<p>Thanh toán an toàn qua cổng SePay. Trạng thái đơn sẽ tự cập nhật sau khi SePay xác nhận giao dịch.</p>' : `
+                <p>Ngân hàng: <b>${escapeHtml(payment.bankName)}</b><br>Chủ tài khoản: <b>${escapeHtml(payment.accountName)}</b></p>
+                <div class="payment-copy-row"><span>Số tài khoản: <b>${escapeHtml(payment.accountNumber)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.accountNumber)}">Sao chép STK</button></div>
+                <div class="payment-copy-row"><span>Số tiền: <b>${formatCurrency(payment.amount)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${payment.amount}">Sao chép số tiền</button></div>
+                <div class="payment-copy-row"><span>Nội dung: <b>${escapeHtml(payment.transferReference)}</b></span>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.transferReference)}">Sao chép nội dung</button></div>`}
+                ${qr ? `<p>Quét bằng ứng dụng ngân hàng, kiểm tra người nhận và chuyển đúng số tiền, đúng nội dung trên.
+                    ${payment.confirmationMode === 'AUTOMATIC' ? 'Hệ thống sẽ tự xác nhận sau khi nhận được thông báo giao dịch từ ngân hàng.' : 'Nhân viên sẽ xác nhận sau khi đối soát giao dịch.'}</p>` : ''}
+                ${payment.orderStatus === 'CANCELLED' ? '<p>Đơn đã hủy. Vui lòng không chuyển tiền cho đơn này.</p>' : ''}
+                ${payment.paymentStatus === 'REFUND_PENDING' ? '<p>Khoản tiền đã nhận đang chờ nhân viên hoàn lại và đối soát.</p>' : ''}
+                ${gatewayPayment && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING' && !isStaff ? '<button type="button" class="btn btn--primary" id="checkout-sepay">Thanh toán qua SePay</button>' : ''}
+                <button type="button" class="btn btn--outline btn--sm" id="refresh-qr-payment">Kiểm tra trạng thái</button>
+            </div>
+            ${qr ? `<div class="payment-qr-wrap">${qr}</div>` : ''}
+            ${canConfirm || canRefund ? `<form id="reconcile-qr-payment" class="form payment-reconcile" data-refund="${canRefund}">
+                <h4>${canRefund ? 'Ghi nhận khoản hoàn tiền đã chuyển' : 'Đối soát tiền đã nhận'}</h4>
+                <label class="field"><span class="field__label">Mã giao dịch ngân hàng *</span>
+                    <input name="bankTransactionId" required minlength="4" maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9./_-]{3,99}" autocomplete="off"></label>
+                <label class="field"><span class="field__label">Số tiền thực tế trên sao kê (VND) *</span>
+                    <input name="amount" type="number" min="1" step="1" required inputmode="numeric"></label>
+                <label><input type="checkbox" required> ${canRefund ? 'Tôi đã thực hiện hoàn tiền tại ngân hàng và kiểm tra giao dịch.' : 'Tôi đã kiểm tra sao kê và nhận đủ tiền đúng nội dung của đơn này.'}</label>
+                <div class="form__error" id="qr-payment-error" hidden></div>
+                <button type="submit" class="btn btn--primary">${canRefund ? 'Xác nhận đã hoàn tiền' : 'Xác nhận đã nhận tiền'}</button>
+            </form>` : ''}
+            ${payment.receipts?.length ? `<div class="payment-receipts"><h4>Lịch sử đối soát</h4>${payment.receipts.map(receipt =>
+                `<p>${receipt.kind === 'REFUND' ? 'Đã hoàn' : 'Đã nhận'} ${formatCurrency(receipt.amount)} · ${receipt.automaticallyConfirmed ? 'xác nhận tự động' : 'nhân viên xác nhận'} · Mã giao dịch <b>${escapeHtml(receipt.bankTransactionId)}</b> · ${formatDate(receipt.confirmedAt)}</p>`).join('')}</div>` : ''}
+        </section>`;
+    }
+
+    function bindPaymentActions(orderId, payment) {
+        document.querySelectorAll('[data-copy-payment]').forEach(button => button.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(button.dataset.copyPayment); UI.toast('Đã sao chép.', 'success'); }
+            catch { UI.toast('Không sao chép được. Vui lòng chọn và sao chép nội dung hiển thị.', 'error'); }
+        }));
+        const refresh = document.getElementById('refresh-qr-payment');
+        refresh?.addEventListener('click', async () => {
+            refresh.disabled = true;
+            try { await orderDetail(new URLSearchParams({ id: orderId })); }
+            catch (error) { UI.toast(error.message, 'error'); refresh.disabled = false; }
+        });
+        document.getElementById('checkout-sepay')?.addEventListener('click', async event => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+                const checkout = await Api.order.sepayCheckout(orderId);
+                const expectedHost = checkout.actionUrl === 'https://pay.sepay.vn/v1/checkout/init'
+                    || checkout.actionUrl === 'https://pay-sandbox.sepay.vn/v1/checkout/init';
+                if (!expectedHost || !checkout.fields || typeof checkout.fields !== 'object')
+                    throw new Error('Thông tin checkout SePay không hợp lệ.');
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = checkout.actionUrl;
+                Object.entries(checkout.fields).forEach(([name, value]) => {
+                    const input = document.createElement('input');
+                    input.type = 'hidden'; input.name = name; input.value = String(value);
+                    form.appendChild(input);
+                });
+                document.body.appendChild(form);
+                form.submit();
+            } catch (error) { UI.toast(error.message, 'error'); button.disabled = false; }
+        });
+        const form = document.getElementById('reconcile-qr-payment');
+        form?.addEventListener('submit', async event => {
+            event.preventDefault();
+            const submit = form.querySelector('button[type="submit"]');
+            const errorBox = document.getElementById('qr-payment-error');
+            submit.disabled = true;
+            try {
+                const amount = Number(form.amount.value);
+                if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Nhập số tiền VND nguyên hợp lệ.');
+                const payload = { amount, bankTransactionId: form.bankTransactionId.value.trim() };
+                if (form.dataset.refund === 'true') await Api.admin.confirmRefund(orderId, payload);
+                else await Api.admin.confirmPayment(orderId, payload);
+                UI.toast('Đã ghi nhận đối soát.', 'success');
+                await orderDetail(new URLSearchParams({ id: orderId }));
+            } catch (error) { errorBox.hidden = false; errorBox.textContent = error.message; submit.disabled = false; }
+        });
+    }
+
+    async function loadQrPaymentQueue(status = 'UNPAID', page = 1) {
+        const container = document.getElementById('qr-payment-queue');
+        if (!container) return;
+        try {
+            const result = await Api.admin.qrPayments({ status, page, pageSize: 20 });
+            container.innerHTML = `<h4>Đối soát thanh toán QR (${result.totalCount} đơn)</h4>
+                <label class="field"><span class="field__label">Trạng thái thanh toán</span><select id="qr-payment-status">${['UNPAID', 'PAID', 'REFUND_PENDING', 'REFUNDED'].map(value =>
+                    `<option value="${value}" ${value === status ? 'selected' : ''}>${paymentLabel(value)}</option>`).join('')}</select></label>
+                ${result.items.length ? `<div class="payment-table-wrap"><table class="data-table"><thead><tr><th>Đơn hàng</th><th>Số tiền</th><th>Nội dung chuyển khoản</th><th>Thao tác</th></tr></thead><tbody>
+                    ${result.items.map(item => `<tr><td>${escapeHtml(item.orderNumber)}</td><td>${formatCurrency(item.amount)}</td><td>${escapeHtml(item.transferReference)}</td>
+                        <td><a class="btn btn--outline btn--sm" href="#/don-hang/${item.orderId}">Xem / đối soát</a></td></tr>`).join('')}</tbody></table></div>` : '<p>Không có đơn ở trạng thái này.</p>'}
+                <div class="payment-copy-row"><button id="qr-queue-prev" class="btn btn--outline btn--sm" ${result.hasPreviousPage ? '' : 'disabled'}>Trang trước</button>
+                    <span>Trang ${result.page} / ${Math.max(1, result.totalPages)}</span><button id="qr-queue-next" class="btn btn--outline btn--sm" ${result.hasNextPage ? '' : 'disabled'}>Trang sau</button></div>`;
+            document.getElementById('qr-payment-status').addEventListener('change', event => loadQrPaymentQueue(event.target.value));
+            document.getElementById('qr-queue-prev').addEventListener('click', () => loadQrPaymentQueue(status, page - 1));
+            document.getElementById('qr-queue-next').addEventListener('click', () => loadQrPaymentQueue(status, page + 1));
+        } catch (error) { container.innerHTML = `<p class="form__error">Không tải được danh sách QR: ${escapeHtml(error.message)}</p>`; }
     }
 
     /* ================= ACCOUNT ================= */
@@ -929,6 +1116,7 @@ const Pages = (() => {
                     <button data-tab="addresses">Địa chỉ nhận hàng</button>
                     <button data-tab="password">Đổi mật khẩu</button>
                     ${Api.isStaff() ? '<button data-tab="staff">Quản trị</button>' : ''}
+                    <button type="button" class="tabs__logout" data-logout>Đăng xuất</button>
                 </div>
 
                 <div id="tab-profile" class="tab-panel">
@@ -1082,8 +1270,8 @@ const Pages = (() => {
                     <div class="admin-stat"><b>${(lowStock || []).length}</b><span>SKU tồn kho thấp</span></div>
                     <div class="admin-stat"><b>${codItems.length}</b><span>Đơn COD đã thu (gần nhất)</span></div>
                     <div class="admin-stat"><b>${formatCurrency(codTotal)}</b><span>Tiền COD đã thu</span></div>
-                    <div class="admin-stat"><b>${Mock.stores.length}</b><span>Cửa hàng trên hệ thống</span></div>
                 </div>
+                <div id="qr-payment-queue"></div>
                 <h4 style="font-size:15px">Đơn hàng COD đã thu tiền</h4>
                 ${codItems.length ? `
                     <table class="data-table">
@@ -1108,6 +1296,7 @@ const Pages = (() => {
                                 <tr><td>#${stock.productVariantId}</td><td><b style="color:var(--brand)">${stock.availableQuantity ?? stock.quantity ?? 0}</b></td></tr>`).join('')}
                         </tbody>
                     </table>` : '<p style="font-size:13.5px;color:var(--ink-soft)">Không có SKU nào tồn kho thấp.</p>'}`;
+            await loadQrPaymentQueue();
         } catch (error) {
             container.innerHTML = `<p style="color:var(--brand);font-size:13.5px">${escapeHtml(error.message)}</p>`;
         }
@@ -1116,6 +1305,10 @@ const Pages = (() => {
     /* ================= AUTH PAGES ================= */
 
     function login() {
+        if (Api.isAuthenticated()) {
+            window.location.hash = '#/tai-khoan';
+            return;
+        }
         UI.render(`
             <div class="container">
                 <div class="auth-card">
@@ -1128,18 +1321,10 @@ const Pages = (() => {
                         <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
                     </form>
-                    <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
-                        <p class="field__hint" style="margin:0 0 8px">Tài khoản demo (mật khẩu: Customer@123 / Staff@123 / Admin@123)</p>
-                        <div class="demo-accounts">
-                            <button class="demo-account" type="button" data-demo-email="customer@phonestore.vn" data-demo-password="Customer@123"><strong>Khách</strong><span>customer@phonestore.vn</span></button>
-                            <button class="demo-account" type="button" data-demo-email="staff@phonestore.vn" data-demo-password="Staff@123"><strong>Nhân viên</strong><span>staff@phonestore.vn</span></button>
-                            <button class="demo-account" type="button" data-demo-email="admin@phonestore.vn" data-demo-password="Admin@123"><strong>Quản trị</strong><span>admin@phonestore.vn</span></button>
-                        </div>
-                    </div>
                 </div>
             </div>`);
 
-        bindDemoButtons(document.getElementById('login-form'));
+        addPasswordToggles(document.getElementById('login-form'));
 
         document.getElementById('login-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -1150,39 +1335,119 @@ const Pages = (() => {
             try {
                 await Api.auth.login(form.email.value.trim(), form.password.value);
                 UI.toast('Đăng nhập thành công.', 'success');
-                window.location.hash = '#/';
+                window.location.hash = App.afterLoginHash();
             } catch (error) {
                 errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                errorBox.textContent = formatAuthError(error);
                 button.disabled = false;
             }
         });
     }
 
-    function bindDemoButtons(form) {
-        if (!form) return;
-        document.querySelectorAll('[data-demo-email]').forEach(button => button.addEventListener('click', () => {
-            form.email.value = button.dataset.demoEmail;
-            form.password.value = button.dataset.demoPassword;
-            form.email.dispatchEvent(new Event('input'));
-        }));
+    /** Gộp thông báo lỗi tổng và lỗi từng trường (nếu server trả fieldErrors). */
+    function formatAuthError(error) {
+        const fields = error && error.fieldErrors ? Object.values(error.fieldErrors).flat() : [];
+        return fields.length ? `${error.message} ${fields.join(' ')}` : (error.message || 'Đã có lỗi xảy ra.');
+    }
+
+    /** Thêm nút hiện/ẩn mật khẩu cho mọi ô password trong form. */
+    function addPasswordToggles(form) {
+        form.querySelectorAll('input[type="password"]').forEach(input => {
+            const wrap = document.createElement('div');
+            wrap.className = 'password-wrap';
+            input.replaceWith(wrap);
+            wrap.appendChild(input);
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'password-toggle';
+            toggle.textContent = 'Hiện';
+            toggle.setAttribute('aria-label', 'Hiện mật khẩu');
+            toggle.addEventListener('click', () => {
+                const show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                toggle.textContent = show ? 'Ẩn' : 'Hiện';
+                toggle.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+            });
+            wrap.appendChild(toggle);
+        });
+    }
+
+    /* Quy tắc kiểm tra dữ liệu chuẩn Việt Nam (khớp với validator phía API). */
+    const VN_RULES = {
+        name: /^\p{L}[\p{L}\s.'’-]*$/u,
+        phone: /^(0|\+84|84)(3|5|7|8|9)\d{8}$/,
+        email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+    };
+
+    /** Trả về chuỗi lỗi (hoặc '') cho từng trường của form đăng ký. */
+    function validateRegisterField(name, form) {
+        const value = form[name].value;
+        switch (name) {
+            case 'fullName': {
+                const text = value.trim().replace(/\s+/g, ' ');
+                if (!text) return 'Vui lòng nhập họ và tên.';
+                if (text.length < 2 || text.length > 100) return 'Họ và tên từ 2 đến 100 ký tự.';
+                if (!VN_RULES.name.test(text)) return 'Họ và tên chỉ gồm chữ cái, không chứa số hoặc ký tự đặc biệt.';
+                if (text.split(' ').length < 2) return 'Vui lòng nhập đầy đủ họ và tên (ít nhất 2 từ).';
+                return '';
+            }
+            case 'email': {
+                const text = value.trim();
+                if (!text) return 'Vui lòng nhập email.';
+                if (text.length > 254 || !VN_RULES.email.test(text)) return 'Email không hợp lệ. Ví dụ: ban@email.com';
+                return '';
+            }
+            case 'phone': {
+                const text = value.replace(/[\s.-]/g, '');
+                if (!text) return 'Vui lòng nhập số điện thoại.';
+                if (!VN_RULES.phone.test(text)) return 'Số điện thoại không hợp lệ (10 số, đầu 03/05/07/08/09). Ví dụ: 0912345678.';
+                return '';
+            }
+            case 'password': {
+                if (!value) return 'Vui lòng nhập mật khẩu.';
+                if (value.length < 8) return 'Mật khẩu tối thiểu 8 ký tự.';
+                if (value.length > 72) return 'Mật khẩu tối đa 72 ký tự.';
+                if (/\s/.test(value)) return 'Mật khẩu không được chứa khoảng trắng.';
+                if (!/[a-z]/.test(value) || !/[A-Z]/.test(value) || !/\d/.test(value)) return 'Mật khẩu phải có chữ hoa, chữ thường và số.';
+                return '';
+            }
+            case 'confirmPassword':
+                if (!value) return 'Vui lòng nhập lại mật khẩu.';
+                return value === form.password.value ? '' : 'Mật khẩu nhập lại không khớp.';
+            case 'agree':
+                return form.agree.checked ? '' : 'Bạn cần đồng ý với điều khoản sử dụng và chính sách bảo mật.';
+            default:
+                return '';
+        }
     }
 
     function register() {
+        if (Api.isAuthenticated()) {
+            window.location.hash = '#/tai-khoan';
+            return;
+        }
+        const field = (label, inner, name) => `
+            <label class="field">
+                <span class="field__label">${label}</span>
+                ${inner}
+                <span class="field__error" data-error-for="${name}" hidden></span>
+            </label>`;
         UI.render(`
             <div class="container">
                 <div class="auth-card">
                     <h2>Đăng ký tài khoản</h2>
                     <p>Tạo tài khoản để mua sắm nhanh hơn và theo dõi đơn hàng.</p>
-                    <form class="form" id="register-form">
-                        <label class="field"><span class="field__label">Họ và tên *</span><input name="fullName" required placeholder="Nguyễn Văn A"></label>
-                        <label class="field"><span class="field__label">Email *</span><input type="email" name="email" required placeholder="ban@email.com" autocomplete="username"></label>
-                        <label class="field"><span class="field__label">Số điện thoại</span><input name="phone" placeholder="0912345678"></label>
-                        <label class="field">
-                            <span class="field__label">Mật khẩu *</span>
-                            <input type="password" name="password" required minlength="8" placeholder="••••••••" autocomplete="new-password">
-                            <span class="field__hint">Tối thiểu 8 ký tự, gồm chữ và số.</span>
+                    <form class="form" id="register-form" novalidate>
+                        ${field('Họ và tên *', '<input name="fullName" maxlength="100" placeholder="Nguyễn Văn A" autocomplete="name">', 'fullName')}
+                        ${field('Email *', '<input type="email" name="email" maxlength="254" placeholder="ban@email.com" autocomplete="username">', 'email')}
+                        ${field('Số điện thoại *', '<input type="tel" name="phone" inputmode="numeric" maxlength="14" placeholder="0912345678" autocomplete="tel">', 'phone')}
+                        ${field('Mật khẩu *', '<input type="password" name="password" maxlength="72" placeholder="••••••••" autocomplete="new-password"><span class="field__hint">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số.</span>', 'password')}
+                        ${field('Nhập lại mật khẩu *', '<input type="password" name="confirmPassword" maxlength="72" placeholder="••••••••" autocomplete="new-password">', 'confirmPassword')}
+                        <label class="field" style="flex-direction:row;align-items:flex-start;gap:8px">
+                            <input type="checkbox" name="agree" style="margin-top:3px">
+                            <span style="font-size:13px">Tôi đã đọc và đồng ý với <a href="#/lien-he">Điều khoản sử dụng</a> và <a href="#/lien-he">Chính sách bảo mật</a>.</span>
                         </label>
+                        <span class="field__error" data-error-for="agree" hidden></span>
                         <div class="form__error" id="register-error" hidden></div>
                         <button class="btn btn--primary btn--block" type="submit">Đăng ký</button>
                         <p class="form__hint">Đã có tài khoản? <a href="#/dang-nhap">Đăng nhập</a></p>
@@ -1190,186 +1455,165 @@ const Pages = (() => {
                 </div>
             </div>`);
 
-        document.getElementById('register-form').addEventListener('submit', async event => {
+        const form = document.getElementById('register-form');
+        addPasswordToggles(form);
+
+        const names = ['fullName', 'email', 'phone', 'password', 'confirmPassword', 'agree'];
+        const showError = (name, message) => {
+            const box = form.querySelector(`[data-error-for="${name}"]`);
+            box.hidden = !message;
+            box.textContent = message;
+            form[name].setAttribute('aria-invalid', message ? 'true' : 'false');
+        };
+        names.forEach(name => {
+            const input = form[name];
+            input.addEventListener('blur', () => { if (name !== 'agree') showError(name, validateRegisterField(name, form)); });
+            input.addEventListener('change', () => showError(name, validateRegisterField(name, form)));
+            // Chỉ cho gõ số, +, khoảng trắng, chấm, gạch ngang vào ô điện thoại.
+            if (name === 'phone') input.addEventListener('input', () => { input.value = input.value.replace(/[^\d+\s.-]/g, ''); });
+        });
+
+        form.addEventListener('submit', async event => {
             event.preventDefault();
-            const form = event.target;
             const errorBox = document.getElementById('register-error');
+            errorBox.hidden = true;
+            let firstInvalid = null;
+            names.forEach(name => {
+                const message = validateRegisterField(name, form);
+                showError(name, message);
+                if (message && !firstInvalid) firstInvalid = form[name];
+            });
+            if (firstInvalid) { firstInvalid.focus(); return; }
+
             const button = form.querySelector('button[type="submit"]');
             button.disabled = true;
             try {
                 await Api.auth.register({
-                    fullName: form.fullName.value.trim(),
+                    fullName: form.fullName.value.trim().replace(/\s+/g, ' '),
                     email: form.email.value.trim(),
                     password: form.password.value,
-                    phone: form.phone.value.trim() || null
+                    phone: form.phone.value.replace(/[\s.-]/g, '')
                 });
                 UI.toast('Đăng ký tài khoản thành công.', 'success');
-                window.location.hash = '#/';
+                window.location.hash = App.afterLoginHash();
             } catch (error) {
                 errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                errorBox.textContent = formatAuthError(error);
                 button.disabled = false;
             }
         });
     }
 
-    /* ================= FLASH SALE (MOCK) ================= */
+    /* ================= FLASH SALE ================= */
+
+    /** Khối flash sale ở trang chủ: tải khung đang diễn ra, ẩn cả khối nếu chưa có sản phẩm. */
+    async function loadHomeFlashSale() {
+        const holder = document.getElementById('home-flash-sale');
+        if (!holder) return;
+        const wrapper = holder.closest('section');
+        try {
+            const sale = await Api.flashSale.get();
+            const html = UI.flashSaleSection(sale);
+            if (!html) {
+                if (wrapper) wrapper.hidden = true;
+                return;
+            }
+            if (wrapper) wrapper.hidden = false;
+            holder.innerHTML = html;
+            UI.bindCountdown(holder, UI.flashTime(sale, sale.selected.endsAt), loadHomeFlashSale);
+        } catch (error) {
+            if (wrapper) wrapper.hidden = true;
+        }
+    }
+
+    function pad2(value) {
+        return String(value).padStart(2, '0');
+    }
 
     async function flashSalePage() {
         UI.loading('Đang tải chương trình flash sale...');
-        await Mock.wait();
 
-        const sale = Mock.flashSale;
-        const endTime = Date.now() + sale.endsAtHours * 3600 * 1000;
+        const draw = async (slot, announceStart = false) => {
+            let sale;
+            try {
+                sale = await Api.flashSale.get(slot);
+            } catch (error) {
+                UI.render(`<div class="container" style="padding:40px 0"><p style="color:var(--brand)">${escapeHtml(error.message)}</p></div>`);
+                return;
+            }
 
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Flash sale', href: '#/flash-sale' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Chương trình flash sale chưa có endpoint và bảng dữ liệu riêng trên backend, sản phẩm bên dưới là dữ liệu mô phỏng.')}
-                <div class="flash-sale" style="box-shadow:none;border:1px solid var(--line);margin-bottom:22px">
-                    <div class="flash-sale__head">
-                        <h3 class="flash-sale__title">⚡ ${escapeHtml(sale.title)}</h3>
-                        ${UI.countdownMarkup(endTime)}
+            const selected = sale.selected;
+            const ongoing = selected.status === 'ONGOING';
+            const target = UI.flashTime(sale, ongoing ? selected.endsAt : selected.startsAt);
+
+            UI.render(`
+                ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Flash sale', href: '#/flash-sale' }])}
+                <div class="container" id="flash-page" style="padding-bottom:44px">
+                    <div class="flash-sale" style="box-shadow:none;border:1px solid var(--line);margin-bottom:22px">
+                        <div class="flash-sale__head">
+                            <h3 class="flash-sale__title">⚡ Flash Sale ${pad2(selected.hour)}:00</h3>
+                            <span class="flash-sale__sub">${ongoing ? 'Kết thúc sau' : 'Bắt đầu sau'}</span>
+                            ${UI.countdownMarkup()}
+                        </div>
+                        <div class="flash-tabs" role="tablist">
+                            ${sale.slots.map(item => `
+                                <button type="button" role="tab" class="flash-tab${item.hour === selected.hour ? ' is-active' : ''}" data-slot="${item.hour}">
+                                    <b>${pad2(item.hour)}:00</b>
+                                    <span>${item.status === 'ONGOING' ? 'Đang diễn ra' : 'Sắp diễn ra'}</span>
+                                </button>`).join('')}
+                        </div>
                     </div>
-                </div>
-                <div class="flash-sale__track" style="grid-auto-columns:minmax(220px,1fr)">
-                    ${sale.items.map(UI.flashCard).join('')}
-                </div>
-                <div class="info-page" style="margin-top:22px">
-                    <h2>Luật chương trình</h2>
-                    <ul>
-                        <li>Mỗi tài khoản được mua tối đa 01 sản phẩm trong mỗi đợt flash sale.</li>
-                        <li>Số lượng mỗi đợt giới hạn theo lượt còn hiển thị trên thẻ sản phẩm.</li>
-                        <li>Không áp dụng đồng thời với mã giảm giá khác trong cùng đơn hàng.</li>
-                        <li>Đơn hàng flash sale vẫn áp dụng chính sách đổi trả 30 ngày.</li>
-                    </ul>
-                </div>
-            </div>`);
+                    ${sale.items.length
+                        ? `<div class="flash-grid">${sale.items.map(item => UI.flashCard(item, selected.status)).join('')}</div>`
+                        : '<div class="empty-state" style="padding:40px 0;text-align:center;color:var(--ink-soft)">Chưa có sản phẩm trong khung giờ này.</div>'}
+                    <div class="info-page" style="margin-top:22px">
+                        <h2>Luật chương trình</h2>
+                        <ul>
+                            <li>Flash sale diễn ra 6 khung giờ mỗi ngày: 00:00, 09:00, 12:00, 15:00, 18:00 và 21:00. Mỗi khung kéo dài đến khung kế tiếp.</li>
+                            <li>Mỗi tài khoản chỉ mua tối đa số sản phẩm ghi trên thẻ (thường là 01) cho mỗi sản phẩm trong mỗi khung giờ.</li>
+                            <li>Số suất mỗi khung giới hạn; hết suất hoặc hết giờ, sản phẩm trở về giá bán thường.</li>
+                            <li>Giá flash sale được chốt khi bạn đặt hàng, không chốt khi bỏ vào giỏ. Đơn bị huỷ sẽ hoàn lại suất.</li>
+                            <li>Đơn hàng flash sale vẫn áp dụng chính sách đổi trả 30 ngày.</li>
+                        </ul>
+                    </div>
+                </div>`);
 
-        UI.bindCountdown(document.querySelector('.container'), endTime);
-    }
+            const page = document.getElementById('flash-page');
 
-    /* ================= NEWS (MOCK) ================= */
+            page.querySelectorAll('[data-slot]').forEach(tab => tab.addEventListener('click', () => {
+                const hour = Number(tab.dataset.slot);
+                if (hour !== selected.hour) draw(hour);
+            }));
 
-    async function newsPage() {
-        UI.loading('Đang tải tin tức...');
-        await Mock.wait();
+            page.querySelectorAll('[data-remind]').forEach(button => button.addEventListener('click', async () => {
+                if (!Api.isAuthenticated()) {
+                    UI.toast('Vui lòng đăng nhập để đặt nhắc.', 'info');
+                    window.location.hash = '#/dang-nhap';
+                    return;
+                }
+                const turnOn = !button.classList.contains('is-on');
+                button.disabled = true;
+                try {
+                    await Api.flashSale.setReminder(Number(button.dataset.remind), turnOn);
+                    button.classList.toggle('is-on', turnOn);
+                    button.textContent = turnOn ? '✔ Đã đặt nhắc' : '🔔 Nhắc tôi';
+                    UI.toast(turnOn ? 'Đã lưu nhắc. Trang này sẽ báo khi flash sale bắt đầu.' : 'Đã bỏ nhắc.', 'success');
+                } catch (error) {
+                    UI.toast(error.message, 'error');
+                } finally {
+                    button.disabled = false;
+                }
+            }));
 
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tin tức', href: '#/tin-tuc' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Tin tức chưa có endpoint và bảng dữ liệu riêng, nội dung dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Tin tức &amp; kinh nghiệm</h2><p>${Mock.newsArticles.length} bài viết</p></div>
-                <div class="news-grid">
-                    ${Mock.newsArticles.map(article => `
-                        <a class="news-card" href="#/huong-dan">
-                            <span class="news-card__tag">${escapeHtml(article.tag)}</span>
-                            <b>${escapeHtml(article.title)}</b>
-                            <span class="news-card__meta">${escapeHtml(article.date)} · ${article.readMinutes} phút đọc</span>
-                        </a>`).join('')}
-                </div>
-            </div>`);
-    }
+            if (announceStart && ongoing && sale.items.some(item => item.isReminded)) {
+                UI.toast('⚡ Flash sale đã bắt đầu — sản phẩm bạn đặt nhắc đang mở bán!', 'success');
+            }
 
-    /* ================= FAQ (MOCK) ================= */
+            // Hết giờ khung này (hoặc khung sắp tới đã bắt đầu) → tải lại để sang khung mới.
+            UI.bindCountdown(page, target, () => draw(ongoing ? null : selected.hour, !ongoing));
+        };
 
-    async function faqPage() {
-        UI.loading('Đang tải câu hỏi thường gặp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Câu hỏi thường gặp', href: '#/cau-hoi' }])}
-            <div class="container" style="padding-bottom:44px">
-                ${UI.mockBanner('Câu hỏi thường gặp chưa có endpoint, dữ liệu dưới đây là mô phỏng.')}
-                <div class="section__head"><h2>Câu hỏi thường gặp</h2><p>${Mock.faqs.length} câu hỏi</p></div>
-                <div class="faq-list">
-                    ${Mock.faqs.map(faq => `
-                        <details class="faq-item">
-                            <summary>${escapeHtml(faq.question)}</summary>
-                            <p>${escapeHtml(faq.answer)}</p>
-                        </details>`).join('')}
-                </div>
-            </div>`);
-    }
-
-    /* ================= STATIC / MOCK PAGES ================= */
-
-    async function promotionsPage() {
-        UI.loading('Đang tải khuyến mãi...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Khuyến mãi', href: '#/khuyen-mai' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Chương trình khuyến mãi chưa có endpoint và bảng dữ liệu riêng trên backend.')}
-                <div class="section__head"><h2>Khuyến mãi đang chạy</h2><p>${Mock.promotions.length} chương trình</p></div>
-                <div class="promo-grid">
-                    ${Mock.promotions.map(promotion => `
-                        <div class="promo-tile">
-                            <b>${escapeHtml(promotion.title)}</b>
-                            <span>${escapeHtml(promotion.subtitle)}</span>
-                            <div style="margin-top:10px;font-size:12px;color:var(--brand);font-weight:700">Mã: ${escapeHtml(promotion.code)}</div>
-                        </div>`).join('')}
-                </div>
-
-                <div class="info-page" style="margin-top:20px">
-                    <h2>Cách áp dụng mã ưu đãi</h2>
-                    <ul>
-                        <li>Nhập mã tại bước thanh toán, sau khi chọn địa chỉ nhận hàng.</li>
-                        <li>Mỗi đơn hàng chỉ áp dụng được một mã ưu đãi tại một thời điểm.</li>
-                        <li>Mã không áp dụng cùng chương trình giảm giá khác trừ khi có thông báo riêng.</li>
-                    </ul>
-                </div>
-            </div>`);
-    }
-
-    async function installmentPage() {
-        UI.loading('Đang tải thông tin trả góp...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Trả góp', href: '#/tra-gop' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Tính toán trả góp chưa có endpoint, số liệu minh hoạ theo mức giá trung bình.')}
-                <div class="section__head"><h2>Trả góp không tốn phí</h2><p>Duyệt online trong 5 phút</p></div>
-                <div class="info-page">
-                    <table class="spec-table">
-                        <thead><tr><th>Ngân hàng</th><th>Kỳ hạn</th><th>Lãi suất</th><th>Ghi chú</th></tr></thead>
-                        <tbody>
-                            ${Mock.installments.map(plan => `
-                                <tr>
-                                    <td><b>${escapeHtml(plan.bank)}</b></td>
-                                    <td>${plan.months} tháng</td>
-                                    <td>${plan.rate}%</td>
-                                    <td>${escapeHtml(plan.note)}</td>
-                                </tr>`).join('')}
-                        </tbody>
-                    </table>
-                    <h3>Ví dụ thanh toán</h3>
-                    <p>Sản phẩm giá 23.000.000đ trả góp 12 tháng 0% → mỗi tháng trả khoảng <b>1.916.667đ</b>.</p>
-                </div>
-            </div>`);
-    }
-
-    async function storesPage() {
-        UI.loading('Đang tải hệ thống cửa hàng...');
-        await Mock.wait();
-
-        UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Cửa hàng', href: '#/cua-hang' }])}
-            <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách cửa hàng chưa được lưu trong database, đang hiển thị dữ liệu mô phỏng.')}
-                <div class="section__head"><h2>Hệ thống cửa hàng</h2><p>${Mock.stores.length} điểm bán</p></div>
-                <div class="store-grid">
-                    ${Mock.stores.map(store => `
-                        <div class="store-card">
-                            <b>${escapeHtml(store.name)}</b>
-                            <span>${escapeHtml(store.address)}</span>
-                            <span>☎ ${escapeHtml(store.phone)}</span>
-                            <span>🕘 ${escapeHtml(store.hours)} · ${escapeHtml(store.type)}</span>
-                        </div>`).join('')}
-                </div>
-            </div>`);
+        await draw(null);
     }
 
     function replaceCompareHash(ids) {
@@ -1744,7 +1988,6 @@ const Pages = (() => {
                 <div class="info-page" style="max-width:640px;margin:0 auto">
                     <h2>Tra cứu đơn hàng</h2>
                     <p>Nhập mã đơn hàng (ví dụ <code>20261104ABC123</code>) để xem trạng thái.</p>
-                    ${UI.mockBanner('Tra cứu bằng mã đơn chưa có endpoint; khách đã đăng nhập dùng được mục "Đơn hàng của tôi".')}
                     <form class="form" id="lookup-form" style="margin-top:14px">
                         <label class="field"><span class="field__label">Mã đơn hàng</span><input name="orderNumber" required placeholder="20261104ABC123"></label>
                         <button class="btn btn--primary" type="submit">Tra cứu</button>
@@ -1781,7 +2024,6 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Yêu thích', href: '#/yeu-thich' }])}
             <div class="container" style="padding-bottom:40px">
-                ${UI.mockBanner('Danh sách yêu thích được lưu cục bộ trên trình duyệt, chưa đồng bộ tài khoản.')}
                 <div class="section__head"><h2>Sản phẩm yêu thích</h2><p>${validProducts.length} sản phẩm</p></div>
                 ${UI.productGrid(validProducts)}
             </div>`);
@@ -1798,16 +2040,11 @@ const Pages = (() => {
         account,
         login,
         register,
-        promotionsPage,
-        installmentPage,
-        storesPage,
         comparePage,
         policyPage,
         orderLookup,
         wishlistPage,
         flashSalePage,
-        newsPage,
-        faqPage,
         simpleInfoPage,
         addToCart
     };

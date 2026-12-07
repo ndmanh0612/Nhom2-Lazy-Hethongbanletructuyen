@@ -12,6 +12,8 @@ public class CheckoutRequestValidator : AppValidator<CheckoutRequest>
 {
     public CheckoutRequestValidator()
     {
+        RuleFor(request => request.PaymentMethod).Must(value => value is "COD" or "QR")
+            .WithMessage("Phương thức thanh toán chỉ nhận COD hoặc QR.");
         RuleFor(request => request.ReceiverName)
             .NotEmpty()
             .MaximumLength(100)
@@ -114,8 +116,8 @@ public class DeliverOrderRequestValidator : AppValidator<DeliverOrderRequest>
     public DeliverOrderRequestValidator()
     {
         RuleFor(request => request.CollectedAmount)
-            .GreaterThan(0)
-            .WithMessage("Số tiền COD thu được phải lớn hơn 0.");
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Số tiền thu khi giao không được âm; đơn QR đã trả trước nhập 0.");
 
         RuleFor(request => request.Note)
             .MaximumLength(500)

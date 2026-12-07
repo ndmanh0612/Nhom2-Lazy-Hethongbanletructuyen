@@ -26,7 +26,7 @@ public static class ValidationRegistration
         {
             options.Filters.Add<StandardModelStateFilter>();
             options.Filters.Add<FluentValidationFilter>();
-        });
+        }).AddApplicationPart(typeof(PhoneStore.BuildingBlocks.Infrastructure.Audit.AuditLogsController).Assembly);
 
         services.Configure<ApiBehaviorOptions>(options =>
         {

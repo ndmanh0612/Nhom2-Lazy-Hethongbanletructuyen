@@ -1,3 +1,4 @@
+using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
@@ -35,6 +36,7 @@ public static class BuildingBlocksRegistration
         services.AddScoped<IEventBus, InMemoryEventBus>();
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddHttpContextAccessor();
+        services.AddSharedPersistence(configuration);
         services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
         // N2LHTBLTT-9: Cấu hình JWT bearer làm cơ chế xác thực chính của API.

@@ -53,7 +53,12 @@ const UI = (() => {
     }
 
     function loading(message = 'Đang tải dữ liệu...') {
-        render(`<div class="container"><div class="loading"><div class="spinner"></div><span>${escapeHtml(message)}</span></div></div>`);
+        const card = `<div class="skeleton-card"><div class="skeleton skeleton--media"></div><div class="skeleton skeleton--line"></div><div class="skeleton skeleton--line skeleton--short"></div><div class="skeleton skeleton--price"></div></div>`;
+        render(`<div class="container" role="status" aria-live="polite">
+            <span class="sr-only">${escapeHtml(message)}</span>
+            <div class="skeleton skeleton--title"></div>
+            <div class="product-grid">${card.repeat(8)}</div>
+        </div>`);
     }
 
     function errorState(message) {
@@ -87,8 +92,8 @@ const UI = (() => {
             </div>`;
     }
 
-    function mockBanner(text = 'Tính năng này đang được dựng mockup, chưa có endpoint tương ứng trên backend.') {
-        return `<div class="mock-banner"><span>⚠️</span><span><b>Mockup:</b> ${escapeHtml(text)}</span></div>`;
+    function mockBanner() {
+        return '';
     }
 
     function statusChip(status) {
@@ -220,27 +225,51 @@ const UI = (() => {
         }
     }
 
+    function placeholderThumb(product, large = false) {
+        const name = (product.name || '?').trim();
+        let hash = 0;
+        for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) % 360;
+        const brand = escapeHtml(product.brandName || '');
+        return `<div class="product-card__thumb${large ? ' product-card__thumb--lg' : ''}" style="--hue:${hash}" role="img" aria-label="${escapeHtml(name)}">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="14" y="5" width="20" height="38" rx="4.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M21 9h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="24" cy="37.5" r="1.6" fill="currentColor"/></svg>
+            ${brand ? `<span>${brand}</span>` : ''}
+        </div>`;
+    }
+
     function productThumb(product, size = '') {
         const imageUrl = getProductMainImage(product);
         if (imageUrl) {
-            return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(product.name)}" ${size}>`;
+            return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(product.name)}" loading="lazy" decoding="async"
+                data-fallback-name="${escapeHtml(product.name || '')}" data-fallback-brand="${escapeHtml(product.brandName || '')}" ${size}>`;
         }
-        const initial = (product && product.name ? product.name : '?').trim().charAt(0).toUpperCase();
-        return `<div class="product-card__thumb" ${size}>${escapeHtml(initial)}</div>`;
+        return placeholderThumb(product);
     }
+
+    // Ảnh lỗi (404, hỏng) → thay bằng placeholder thay vì icon ảnh vỡ.
+    document.addEventListener('error', (event) => {
+        const img = event.target;
+        if (!(img instanceof HTMLImageElement) || !img.dataset.fallbackName) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = placeholderThumb({ name: img.dataset.fallbackName, brandName: img.dataset.fallbackBrand });
+        img.replaceWith(holder.firstElementChild);
+    }, true);
 
     function productCard(product) {
         const price = product.minPrice || 0;
         const maxPrice = product.maxPrice || price;
         const hasRange = maxPrice > price;
         const discount = Math.round((1 - price / Math.max(maxPrice, price)) * 100);
-        const stock = product.totalStock ?? (product.variants || []).reduce((sum, variant) => sum + (variant.stockQuantity || 0), 0);
+        // API danh sách không trả tồn kho → stock = null (không rõ), tránh hiện sai "Tạm hết hàng".
+        const hasStockInfo = product.totalStock != null || (product.variants || []).length > 0;
+        const stock = hasStockInfo
+            ? (product.totalStock ?? product.variants.reduce((sum, variant) => sum + (variant.stockQuantity || 0), 0))
+            : null;
         const rating = Mock.ratingFor(product);
 
         const badges = [];
         if (discount > 0) badges.push(`<span class="badge">-${discount}%</span>`);
         if (product.isNew) badges.push('<span class="badge badge--new">Mới</span>');
-        if (stock > 0 && stock < 20) badges.push('<span class="badge badge--hot">Sắp hết</span>');
+        if (stock !== null && stock > 0 && stock < 20) badges.push('<span class="badge badge--hot">Sắp hết</span>');
 
         const isWishlisted = Mock.getWishlist().includes(product.id);
         const isComparing = Boolean(window.App && typeof window.App.isComparing === 'function' && window.App.isComparing(product.id));
@@ -265,7 +294,7 @@ const UI = (() => {
                         ${formatCurrency(price)}
                         ${hasRange ? `<del>${formatCurrency(maxPrice)}</del>` : ''}
                     </div>
-                    <div class="product-card__note">${stock > 0 ? `Còn ${stock} sản phẩm` : 'Tạm hết hàng'}</div>
+                    ${stock === null ? '' : `<div class="product-card__note${stock > 0 ? '' : ' product-card__note--out'}">${stock > 0 ? `Còn ${stock} sản phẩm` : 'Tạm hết hàng'}</div>`}
                     <div class="product-card__actions">
                         <button class="btn btn--primary btn--sm" data-add-to-cart="${product.id}" data-variants='${escapeHtml(JSON.stringify(product.variants || []))}'>Thêm vào giỏ</button>
                         <button class="btn btn--ghost btn--sm ${isComparing ? 'is-active' : ''}" type="button"
@@ -357,9 +386,22 @@ const UI = (() => {
             </span>`;
     }
 
-    function bindCountdown(target, endTime) {
+    // Chỉ giữ một bộ đếm đang chạy: mỗi lần dựng lại màn hình thì dừng bộ đếm cũ (tránh rò rỉ timer).
+    let countdownTimer = null;
+
+    /**
+     * Đếm ngược tới endTime (ms). Khi về 0 gọi onEnd một lần (vd. tải lại danh sách khi sang khung giờ mới).
+     */
+    function bindCountdown(target, endTime, onEnd) {
+        if (countdownTimer) {
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+        }
+        if (!target) return;
         const nodes = target.querySelectorAll('[data-countdown]');
         if (nodes.length === 0) return;
+
+        let ended = false;
 
         function tick() {
             const remaining = Math.max(0, endTime - Date.now());
@@ -373,45 +415,81 @@ const UI = (() => {
                 seconds: String(seconds).padStart(2, '0')
             };
             nodes.forEach(node => { node.textContent = values[node.dataset.countdown]; });
+
+            if (remaining <= 0 && !ended) {
+                ended = true;
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+                if (typeof onEnd === 'function') onEnd();
+            }
         }
 
         tick();
-        setInterval(tick, 1000);
+        if (!ended) countdownTimer = setInterval(tick, 1000);
     }
 
-    /* ---------------- Flash sale card ---------------- */
+    /* ---------------- Flash sale (dữ liệu thật từ API /flash-sales) ---------------- */
 
-    function flashCard(item) {
-        const soldPercent = Math.min(100, Math.round((item.sold / item.total) * 100));
+    /** Giờ bắt đầu/kết thúc theo đồng hồ server, quy về đồng hồ máy khách (tránh lệch giờ máy). */
+    function flashTime(sale, iso) {
+        const skew = Date.parse(sale.serverNow) - Date.now();
+        return Date.parse(iso) - skew;
+    }
+
+    function flashCard(item, status) {
+        const soldPercent = Math.min(100, Math.round((item.sold / Math.max(1, item.quota)) * 100));
+        const remaining = Math.max(0, item.quota - item.sold);
+        const detailHref = `#/san-pham/${item.productId}`;
+        const ongoing = status === 'ONGOING';
+
+        let soldLabel;
+        if (item.soldOut) soldLabel = 'Đã hết suất';
+        else if (ongoing && remaining <= 5) soldLabel = `Chỉ còn ${remaining} suất`;
+        else soldLabel = `Đã bán ${item.sold}/${item.quota}`;
+
+        let cta;
+        if (ongoing) {
+            cta = item.soldOut
+                ? '<button class="flash-card__cta" type="button" disabled>Hết suất</button>'
+                : `<a class="flash-card__cta flash-card__cta--buy" href="${detailHref}">Mua ngay</a>`;
+        } else {
+            cta = `<button class="flash-card__cta flash-card__cta--remind${item.isReminded ? ' is-on' : ''}" type="button" data-remind="${item.id}">${item.isReminded ? '✔ Đã đặt nhắc' : '🔔 Nhắc tôi'}</button>`;
+        }
+
+        const label = item.variantLabel ? ` ${item.variantLabel}` : '';
         return `
-            <article class="flash-card">
-                <span class="flash-card__badge">${escapeHtml(item.badge)}</span>
-                <div class="flash-card__media"><span>${escapeHtml(item.name.charAt(0).toUpperCase())}</span></div>
+            <article class="flash-card${item.soldOut && ongoing ? ' is-sold-out' : ''}">
+                <span class="flash-card__badge">-${item.discountPercent}%</span>
+                <a class="flash-card__link" href="${detailHref}">
+                    <div class="flash-card__media">${productThumb({ name: item.productName, brandName: item.productName.split(' ')[0], mainImageUrl: item.imageUrl })}</div>
+                </a>
                 <div class="flash-card__body">
-                    <div class="flash-card__name">${escapeHtml(item.name)}</div>
+                    <a class="flash-card__name" href="${detailHref}">${escapeHtml(item.productName + label)}</a>
                     <div class="flash-card__price">
-                        ${formatCurrency(item.price)}
+                        <span>${formatCurrency(item.flashPrice)}</span>
                         <del>${formatCurrency(item.originalPrice)}</del>
                     </div>
-                    <div class="flash-card__progress"><span style="width:${soldPercent}%"></span></div>
-                    <div class="flash-card__sold">Đã bán ${item.sold}/${item.total}</div>
+                    <div class="flash-card__progress"><span style="width:${ongoing ? soldPercent : 0}%"></span></div>
+                    <div class="flash-card__sold">${ongoing ? soldLabel : `Số suất: ${item.quota} · Tối đa ${item.perUserLimit}/người`}</div>
+                    ${cta}
                 </div>
             </article>`;
     }
 
-    function flashSaleSection(options = {}) {
-        const sale = Mock.flashSale;
-        const endTime = Date.now() + sale.endsAtHours * 3600 * 1000;
+    /** Khối flash sale ở trang chủ: khung đang diễn ra. Trả về chuỗi rỗng nếu chưa có sản phẩm. */
+    function flashSaleSection(sale, options = {}) {
+        if (!sale || !sale.items || sale.items.length === 0) return '';
 
         return `
             <section class="flash-sale" id="flash-sale">
                 <div class="flash-sale__head">
-                    <h3 class="flash-sale__title">⚡ ${escapeHtml(sale.title)}</h3>
-                    ${countdownMarkup(endTime)}
-                    ${options.showLink !== false ? '<a href="#/khuyen-mai" style="margin-left:auto;color:var(--brand);font-size:13px;font-weight:600">Xem tất cả →</a>' : ''}
+                    <h3 class="flash-sale__title">⚡ Flash Sale ${String(sale.selected.hour).padStart(2, '0')}:00</h3>
+                    <span class="flash-sale__sub">Kết thúc sau</span>
+                    ${countdownMarkup()}
+                    ${options.showLink !== false ? '<a href="#/flash-sale" style="margin-left:auto;color:var(--brand);font-size:13px;font-weight:600">Xem tất cả →</a>' : ''}
                 </div>
                 <div class="flash-sale__track">
-                    ${sale.items.map(flashCard).join('')}
+                    ${sale.items.map(item => flashCard(item, 'ONGOING')).join('')}
                 </div>
             </section>`;
     }
@@ -545,12 +623,14 @@ const UI = (() => {
         getProductPriceSummary,
         parseSpecifications,
         productThumb,
+        placeholderThumb,
         productCard,
         productGrid,
         bannerCarousel,
         bindCarousel,
         countdownMarkup,
         bindCountdown,
+        flashTime,
         flashCard,
         flashSaleSection,
         serviceStrip,

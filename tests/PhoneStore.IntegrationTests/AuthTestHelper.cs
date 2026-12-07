@@ -35,7 +35,7 @@ internal static class AuthTestHelper
 
         var response = await client.PostAsJsonAsync(
             "/api/v1/auth/register",
-            new { email = accountEmail, fullName = "Nguyễn Test", phone = "0912345678", password },
+            new { email = accountEmail, fullName = "Nguyễn Test", phone = TestPhone.Next(), password },
             Json);
 
         response.StatusCode.Should().Be(
@@ -106,7 +106,7 @@ internal static class AuthTestHelper
 
         var createResponse = await adminClient.PostAsJsonAsync(
             "/api/v1/admin/staff",
-            new { email = staffEmail, password, fullName = "Nhân Viên Test", role = "STAFF", phone = "0912345678" },
+            new { email = staffEmail, password, fullName = "Nhân Viên Test", role = "STAFF", phone = TestPhone.Next() },
             Json);
 
         createResponse.StatusCode.Should().Be(

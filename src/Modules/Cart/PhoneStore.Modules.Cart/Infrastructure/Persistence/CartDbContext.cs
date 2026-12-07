@@ -32,6 +32,7 @@ public class CartDbContext : DbContext
 
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => new { e.UserId, e.Status });
+            entity.ToTable(t => t.HasCheckConstraint("ck_carts_status", "\"Status\" IN ('ACTIVE', 'CONVERTED', 'ABANDONED')"));
 
             entity.HasMany(e => e.Items)
                 .WithOne()
@@ -53,6 +54,11 @@ public class CartDbContext : DbContext
 
             entity.HasIndex(e => e.CartId);
             entity.HasIndex(e => new { e.CartId, e.ProductVariantId }).IsUnique();
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_cart_items_quantity", "\"Quantity\" > 0");
+                t.HasCheckConstraint("ck_cart_items_unit_price", "\"UnitPrice\" >= 0");
+            });
         });
     }
 }

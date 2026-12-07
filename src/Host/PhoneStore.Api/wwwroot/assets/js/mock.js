@@ -62,12 +62,12 @@ const Mock = (() => {
         },
         'thanh-toan': {
             title: 'Phương thức thanh toán',
-            intro: 'Hiện hệ thống hỗ trợ thanh toán COD. Các cổng thanh toán điện tử và trả góp được mô phỏng trên giao diện.',
+            intro: 'Bạn có thể chọn COD hoặc chuyển khoản QR khi đặt hàng. Các lựa chọn hiện có được hiển thị tại bước thanh toán.',
             steps: [
-                { title: 'COD (thanh toán khi nhận hàng)', body: 'Bạn kiểm tra sản phẩm và thanh toán cho shipper. Phí vận chuyển miễn phí với đơn từ 500.000đ trở lên.' },
-                { title: 'Ví điện tử (MoMo, ZaloPay, VNPay)', body: 'Thanh toán online qua mã QR, xác nhận bằng OTP. Đơn được chuyển sang xác nhận ngay.' },
-                { title: 'Thẻ quốc tế Visa/Mastercard', body: 'Thanh toán trực tiếp trên website, không cần thẻ tín dụng.' },
-                { title: 'Trả góp 0%', body: 'Áp dụng với đơn từ 3 triệu đồng. Xem thông tin từng ngân hàng tại trang Trả góp.' }
+                { title: 'COD (thanh toán khi nhận hàng)', body: 'Thanh toán cho nhân viên giao hàng khi nhận sản phẩm. Đơn từ 10.000.000đ được miễn phí vận chuyển; đơn nhỏ hơn có phí 30.000đ.' },
+                { title: 'Chuyển khoản QR', body: 'Quét mã tại chi tiết đơn, kiểm tra người nhận và chuyển đúng số tiền, đúng nội dung. Nhân viên kiểm tra sao kê rồi xác nhận; chỉ quét mã chưa có nghĩa là đã thanh toán.' },
+                { title: 'Theo dõi thanh toán', body: 'Mở chi tiết đơn và chọn Kiểm tra trạng thái. Đơn QR được xác nhận và giao hàng sau khi tiền đã được đối soát.' },
+                { title: 'Hủy đơn và hoàn tiền', body: 'Đơn QR đã trả tiền nếu hủy sẽ chuyển sang Chờ hoàn tiền. Nhân viên thực hiện hoàn tiền qua ngân hàng và ghi nhận mã giao dịch sau khi hoàn tất.' }
             ]
         },
         'van-chuyen': {
@@ -125,6 +125,11 @@ const Mock = (() => {
         }
     }
 
+    /** Ghi đè danh sách yêu thích cục bộ (dùng khi đồng bộ từ server sau đăng nhập). */
+    function setWishlist(ids) {
+        localStorage.setItem(wishlistKey, JSON.stringify(ids));
+    }
+
     function toggleWishlist(productId) {
         const list = getWishlist();
         const index = list.indexOf(productId);
@@ -176,47 +181,32 @@ const Mock = (() => {
     const banners = [
         {
             id: 1,
-            eyebrow: 'Ưu đãi tháng 11',
-            title: 'Giảm tới 1 triệu cho đơn điện thoại',
-            description: 'Áp dụng từ 05/11 đến 30/11/2026, dùng mã PHONE500 tại bước thanh toán.',
-            cta: 'Xem ưu đãi',
-            href: '#/khuyen-mai',
+            eyebrow: 'Flash sale mỗi ngày',
+            title: 'Săn deal công nghệ giảm giá sốc',
+            description: 'Số lượng có hạn mỗi khung giờ — đặt hàng nhanh kẻo lỡ.',
+            cta: 'Xem Flash sale',
+            href: '#/flash-sale',
             theme: 'banner--red'
         },
         {
             id: 2,
-            eyebrow: 'Trả góp 0%',
-            title: 'Trả góp 0% hạn đến 24 tháng',
-            description: 'Thủ tục online, duyệt tại chỗ trong 5 phút, không cần thẻ tín dụng.',
-            cta: 'Tính kỳ hạn',
-            href: '#/tra-gop',
+            eyebrow: 'Sản phẩm chính hãng',
+            title: 'Điện thoại, Laptop, Phụ kiện giá tốt',
+            description: 'Bảo hành chính hãng 12 tháng, đổi trả trong 30 ngày, thanh toán COD.',
+            cta: 'Mua sắm ngay',
+            href: '#/san-pham',
             theme: 'banner--dark'
         },
         {
             id: 3,
             eyebrow: 'Giao nhanh 2H',
             title: 'Giao hàng nhanh trong 2 giờ nội thành',
-            description: 'Áp dụng tại Hà Nội và TP. Hồ Chí Minh, miễn phí vận chuyển từ 500K.',
-            cta: 'Tìm cửa hàng',
-            href: '#/cua-hang',
+            description: 'Miễn phí vận chuyển cho đơn từ 500K, dễ dàng theo dõi trạng thái đơn hàng.',
+            cta: 'Tra cứu đơn',
+            href: '#/tra-cuu-don-hang',
             theme: 'banner--blue'
         }
     ];
-
-    /* ---------------- Flash sale (mô phỏng) ---------------- */
-
-    const flashSale = {
-        title: 'Săn deal giá sốc',
-        endsAtHours: 6,
-        items: [
-            { id: 1, name: 'iPhone 15 128GB Titanium', price: 21990000, originalPrice: 27990000, discount: 21, sold: 62, total: 100, badge: 'Siêu giá' },
-            { id: 2, name: 'Samsung Galaxy S24 Ultra 256GB', price: 24990000, originalPrice: 29990000, discount: 16, sold: 45, total: 80, badge: 'Hot' },
-            { id: 3, name: 'Xiaomi 14 Ultra 512GB', price: 17990000, originalPrice: 22990000, discount: 21, sold: 88, total: 120, badge: 'Flash sale' },
-            { id: 4, name: 'OPPO Find X7 256GB', price: 15990000, originalPrice: 19990000, discount: 19, sold: 30, total: 60, badge: 'Săn sale' },
-            { id: 5, name: 'iPad Air 11" M2 128GB WiFi', price: 14990000, originalPrice: 17990000, discount: 16, sold: 21, total: 50, badge: 'Hot' },
-            { id: 6, name: 'Laptop gaming Acer Nitro V5', price: 22990000, originalPrice: 27990000, discount: 17, sold: 12, total: 40, badge: 'Siêu giá' }
-        ]
-    };
 
     /* ---------------- Dịch vụ cam kết (mô phỏng) ---------------- */
 
@@ -288,13 +278,13 @@ const Mock = (() => {
         stores,
         policies,
         banners,
-        flashSale,
         serviceGuarantees,
         featuredBrands,
         newsArticles,
         faqs,
         installmentPlan,
         getWishlist,
+        setWishlist,
         toggleWishlist,
         compare,
         priceHistory,

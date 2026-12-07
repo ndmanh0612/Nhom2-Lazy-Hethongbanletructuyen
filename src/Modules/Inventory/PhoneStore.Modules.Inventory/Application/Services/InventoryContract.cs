@@ -86,12 +86,24 @@ public class InventoryContract : IInventoryContract
             return;
         }
 
+        await using var ownedTransaction = _dbContext.Database.CurrentTransaction is null
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (orderId.HasValue)
+        {
+            var inserted = await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO inventory.restored_orders (\"OrderId\") VALUES ({orderId.Value}) ON CONFLICT DO NOTHING",
+                cancellationToken);
+            if (inserted == 0) return;
+        }
+
         var variantIds = items.Select(item => item.ProductVariantId).Distinct().ToList();
         var quantities = items.ToDictionary(item => item.ProductVariantId, item => item.Quantity);
 
         var stocks = await _dbContext.ProductStocks
-            .Where(stock => variantIds.Contains(stock.ProductVariantId))
+            .FromSqlInterpolated($"SELECT * FROM inventory.product_stocks WHERE \"ProductVariantId\" = ANY ({variantIds.ToArray()}) ORDER BY \"ProductVariantId\" FOR UPDATE")
             .ToListAsync(cancellationToken);
+        if (stocks.Count != variantIds.Count)
+            throw new InvalidOperationException("Cannot restore stock: missing inventory records.");
 
         foreach (var stock in stocks)
         {
@@ -109,6 +121,7 @@ public class InventoryContract : IInventoryContract
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (ownedTransaction is not null) await ownedTransaction.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<LowStockItemDto>> GetLowStockAsync(

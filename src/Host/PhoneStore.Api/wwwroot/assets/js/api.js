@@ -81,7 +81,11 @@ const Api = (() => {
 
         const response = await fetch(`${BASE}${path}`, Object.assign({}, options, { method, headers }));
 
-        if (response.status === 401) {
+        // 401 ở chính các endpoint xác thực (đăng nhập/đăng ký/làm mới) là lỗi nghiệp vụ
+        // (sai mật khẩu...) chứ không phải hết phiên: giữ nguyên thông báo của server.
+        const isAuthEndpoint = /^\/auth\/(login|register|refresh)/.test(path);
+
+        if (response.status === 401 && !isAuthEndpoint) {
             const refreshed = await tryRefreshToken();
             if (refreshed) {
                 return request(path, options);
@@ -109,7 +113,18 @@ const Api = (() => {
         }
     }
 
-    async function tryRefreshToken() {
+    // Nhiều request song song cùng gặp 401 chỉ được làm mới token MỘT lần: refresh token được xoay vòng
+    // (dùng một lần), nên lần gọi thứ hai sẽ thất bại và làm mất phiên dù lần đầu đã thành công.
+    let refreshInFlight = null;
+
+    function tryRefreshToken() {
+        if (!refreshInFlight) {
+            refreshInFlight = doRefreshToken().finally(() => { refreshInFlight = null; });
+        }
+        return refreshInFlight;
+    }
+
+    async function doRefreshToken() {
         try {
             const csrfToken = readCsrfToken();
             const response = await fetch(`${BASE}/auth/refresh`, {
@@ -129,6 +144,17 @@ const Api = (() => {
         } catch {
             return false;
         }
+    }
+
+    /**
+     * Khôi phục phiên khi mở lại tab/trình duyệt: access token nằm trong sessionStorage nên bị mất,
+     * nhưng refresh token (cookie HttpOnly) còn hạn → đổi lấy access token mới thay vì bắt đăng nhập lại.
+     */
+    async function restoreSession() {
+        if (accessToken || !getUser()) return Boolean(accessToken);
+        const ok = await tryRefreshToken();
+        if (!ok) setSession(null, null);
+        return ok;
     }
 
     class ApiError extends Error {
@@ -254,6 +280,10 @@ const Api = (() => {
             return request('/orders/checkout', { method: 'POST', body: payload });
         },
 
+        async paymentOptions() { return request('/orders/payment-options'); },
+        async payment(orderId) { return request(`/orders/${orderId}/payment`); },
+        async sepayCheckout(orderId) { return request(`/orders/${orderId}/payment/checkout`, { method: 'POST' }); },
+
         async cancel(orderId, reason) {
             return request(`/orders/${orderId}/cancel`, { method: 'POST', body: { reason } });
         }
@@ -262,6 +292,15 @@ const Api = (() => {
     /* ---------------- Inventory & staff (FR-10, FR-11, FR-14, FR-15) ---------------- */
 
     const admin = {
+        async qrPayments(query = {}) {
+            return request(`/admin/orders/qr-payments?${new URLSearchParams(query)}`);
+        },
+        async confirmPayment(orderId, payload) {
+            return request(`/orders/${orderId}/payment/confirm`, { method: 'POST', body: payload });
+        },
+        async confirmRefund(orderId, payload) {
+            return request(`/orders/${orderId}/payment/refund`, { method: 'POST', body: payload });
+        },
         async stocks() {
             return request('/admin/inventory/stocks');
         },
@@ -298,5 +337,43 @@ const Api = (() => {
         }
     };
 
-    return { auth, catalog, cart, order, admin, ApiError, getAccessToken, getUser, setSession, isAuthenticated, isStaff, request };
+    /* ---------------- Đánh giá & yêu thích ---------------- */
+
+    const engagement = {
+        getReviews(productId) {
+            return request(`/products/${productId}/reviews`);
+        },
+        saveReview(productId, rating, comment) {
+            const user = getUser();
+            return request(`/products/${productId}/reviews`, {
+                method: 'PUT',
+                body: { reviewerName: user ? user.fullName : null, rating, comment }
+            });
+        },
+        deleteReview(productId) {
+            return request(`/products/${productId}/reviews`, { method: 'DELETE' });
+        },
+        getWishlist() {
+            return request('/me/wishlist');
+        },
+        addWishlist(productId) {
+            return request(`/me/wishlist/${productId}`, { method: 'PUT' });
+        },
+        removeWishlist(productId) {
+            return request(`/me/wishlist/${productId}`, { method: 'DELETE' });
+        }
+    };
+
+    /* ---------------- Flash sale ---------------- */
+
+    const flashSale = {
+        get(slot) {
+            return request(slot === null || slot === undefined ? '/flash-sales' : `/flash-sales?slot=${slot}`);
+        },
+        setReminder(itemId, enabled) {
+            return request(`/flash-sales/items/${itemId}/reminder`, { method: enabled ? 'PUT' : 'DELETE' });
+        }
+    };
+
+    return { auth, catalog, cart, order, admin, engagement, flashSale, ApiError, getAccessToken, getUser, setSession, restoreSession, isAuthenticated, isStaff, request };
 })();

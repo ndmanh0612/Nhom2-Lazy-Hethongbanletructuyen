@@ -67,6 +67,8 @@ public class IdentityService : IIdentityService
             throw new ConflictException("Email này đã được sử dụng trong hệ thống.", "EMAIL_ALREADY_EXISTS");
         }
 
+        await EnsurePhoneAvailableAsync(request.Phone, null, cancellationToken);
+
         var passwordHash = _passwordHasher.HashPassword(request.Password);
         var user = User.CreateCustomer(normalizedEmail, passwordHash, request.FullName, request.Phone);
 
@@ -80,6 +82,11 @@ public class IdentityService : IIdentityService
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Email" })
         {
             throw new ConflictException("Email này đã được sử dụng trong hệ thống.", "EMAIL_ALREADY_EXISTS");
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Phone" })
+        {
+            throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
         }
 
         var tokenPair = await _tokenService.CreateTokenPairAsync(
@@ -206,8 +213,18 @@ public class IdentityService : IIdentityService
             throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
         }
 
+        await EnsurePhoneAvailableAsync(request.Phone, userId, cancellationToken);
+
         user.UpdateProfile(request.FullName, request.Phone);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Phone" })
+        {
+            throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
+        }
 
         return Result.Success(ToProfileDto(user));
     }
@@ -219,6 +236,11 @@ public class IdentityService : IIdentityService
         if (user == null)
         {
             throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
+        }
+
+        if (string.Equals(user.Email, "guest@phonestore.vn", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ValidationException("currentPassword", "Tài khoản khách dùng chung, không thể đổi mật khẩu.");
         }
 
         if (!_passwordHasher.VerifyPassword(request.CurrentPassword, user.PasswordHash))
@@ -276,6 +298,8 @@ public class IdentityService : IIdentityService
             throw new ValidationException("role", "Vai trò không hợp lệ. Chỉ nhận STAFF hoặc ADMIN.");
         }
 
+        await EnsurePhoneAvailableAsync(request.Phone, null, cancellationToken);
+
         var user = User.CreateWithRole(
             normalizedEmail,
             _passwordHasher.HashPassword(request.Password),
@@ -284,9 +308,31 @@ public class IdentityService : IIdentityService
             request.Phone);
 
         _dbContext.Users.Add(user);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Phone" })
+        {
+            throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
+        }
 
         return Result.Success(ToProfileDto(user));
+    }
+
+    /// <summary>Số điện thoại phải duy nhất giữa các tài khoản (so sánh sau khi chuẩn hoá).</summary>
+    private async Task EnsurePhoneAvailableAsync(string? phone, long? currentUserId, CancellationToken cancellationToken)
+    {
+        var normalized = User.NormalizePhone(phone);
+        if (normalized is null) return;
+
+        var taken = await _dbContext.Users
+            .AnyAsync(u => u.Phone == normalized && u.Id != currentUserId, cancellationToken);
+        if (taken)
+        {
+            throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
+        }
     }
 
     public async Task<Result<PagedResult<UserProfileDto>>> GetStaffAsync(StaffFilterQuery query, CancellationToken cancellationToken = default)
