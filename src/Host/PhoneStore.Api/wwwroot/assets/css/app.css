@@ -306,10 +306,13 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 .form__hint a { color: var(--brand); font-weight: 600; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field__label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
-.field input, .field select, .field textarea {
+.field input:not([type="checkbox"]):not([type="radio"]), .field select, .field textarea {
     border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; font-size: 14px; outline: 0; background: #fff; width: 100%;
 }
-.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--brand); }
+.field input[type="checkbox"], .field input[type="radio"] {
+    width: 16px; height: 16px; padding: 0; border: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--brand);
+}
+.field input:not([type="checkbox"]):not([type="radio"]):focus, .field select:focus, .field textarea:focus { border-color: var(--brand); }
 .field__error { color: #d93a3a; font-size: 12px; }
 .field__hint { font-size: 12px; color: var(--ink-soft); }
 .form__grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -683,7 +686,7 @@ body.has-compare-bar .float-actions { bottom: 102px; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 .search__box:focus-within { box-shadow: 0 0 0 3px rgba(232, 56, 13, .18); }
 .search__box input:focus-visible { outline: none; }
-.field input:focus, .field select:focus, .field textarea:focus,
+.field input:not([type="checkbox"]):not([type="radio"]):focus, .field select:focus, .field textarea:focus,
 .price-inputs input:focus { box-shadow: 0 0 0 3px rgba(232, 56, 13, .15); }
 ::selection { background: var(--brand-soft); color: var(--brand-dark); }
 html { scroll-behavior: smooth; }
