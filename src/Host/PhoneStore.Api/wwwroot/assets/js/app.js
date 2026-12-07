@@ -3,7 +3,59 @@
    ========================================================================== */
 
 const App = (() => {
-    const compareList = [];
+    const COMPARE_STORAGE_KEY = 'phonestore.compareIds';
+    const MAX_COMPARE_ITEMS = 4;
+    let compareList = loadCompareIds();
+    const compareMetaCache = new Map();
+    const hydratingCompareIds = new Set();
+
+    function normalizeCompareIds(raw) {
+        const list = Array.isArray(raw)
+            ? raw
+            : String(raw || '').split(',').map(part => part.trim()).filter(Boolean);
+        const result = [];
+        const seen = new Set();
+        for (const item of list) {
+            const id = Number(item);
+            if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+            seen.add(id);
+            result.push(id);
+            if (result.length >= MAX_COMPARE_ITEMS) break;
+        }
+        return result;
+    }
+
+    function loadCompareIds() {
+        try {
+            const raw = localStorage.getItem(COMPARE_STORAGE_KEY);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            return normalizeCompareIds(parsed);
+        } catch {
+            return [];
+        }
+    }
+
+    function saveCompareIds(ids) {
+        compareList = normalizeCompareIds(ids);
+        try {
+            localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(compareList));
+        } catch {
+            // Ignore storage quota/private mode errors gracefully.
+        }
+        return compareList;
+    }
+
+    function cacheCompareProduct(product) {
+        if (!product || !product.id) return;
+        const id = Number(product.id);
+        if (!Number.isInteger(id) || id <= 0) return;
+
+        const existing = compareMetaCache.get(id) || { id, name: '', mainImageUrl: '' };
+        const nextName = product.name ? String(product.name).trim() : existing.name;
+        const nextImage = UI.getProductMainImage(product) || existing.mainImageUrl;
+        compareMetaCache.set(id, { id, name: nextName, mainImageUrl: nextImage });
+    }
 
     /* ---------------- Routing ---------------- */
 
@@ -85,7 +137,7 @@ const App = (() => {
 
         try {
             await match.route.handler({
-                get: key => query.get(key),
+                get: key => query.get(key) ?? (match.params.values && Object.prototype.hasOwnProperty.call(match.params.values, key) ? match.params.values[key] : null),
                 segments: match.params.segments,
                 query
             });
@@ -108,7 +160,7 @@ const App = (() => {
                 return null;
             }
         }
-        return { segments };
+        return { segments, values };
     }
 
     /* ---------------- Header / layout ---------------- */
@@ -278,7 +330,11 @@ const App = (() => {
             if (compareButton) {
                 event.preventDefault();
                 const productId = Number(compareButton.dataset.compare);
-                compareProducts({ id: productId });
+                compareProducts({
+                    id: productId,
+                    name: compareButton.dataset.compareName || '',
+                    mainImageUrl: compareButton.dataset.compareImage || ''
+                });
                 return;
             }
 
@@ -298,36 +354,213 @@ const App = (() => {
             syncAuthUi();
             refreshCartBadge();
         });
+
+        document.addEventListener('phonestore:rendered', () => {
+            syncCompareButtons();
+        });
+    }
+
+    function isComparing(productId) {
+        const id = Number(productId);
+        return Number.isInteger(id) && compareList.includes(id);
+    }
+
+    function getCompareIds() {
+        return [...compareList];
+    }
+
+    function syncCompareButtons() {
+        document.querySelectorAll('[data-compare]').forEach(button => {
+            const id = Number(button.dataset.compare);
+            const selected = isComparing(id);
+            button.classList.toggle('is-active', selected);
+            button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            button.textContent = selected ? 'Đã chọn so sánh' : 'So sánh';
+        });
+
+        const detailButton = document.getElementById('btn-compare');
+        if (detailButton && detailButton.dataset.compareId) {
+            const id = Number(detailButton.dataset.compareId);
+            const selected = isComparing(id);
+            detailButton.classList.toggle('is-active', selected);
+            detailButton.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            detailButton.textContent = selected ? '✓ Đã chọn so sánh' : '⇄ So sánh';
+        }
+    }
+
+    async function hydrateCompareMeta() {
+        const missingIds = compareList.filter(id => {
+            const meta = compareMetaCache.get(id);
+            return (!meta || !meta.name) && !hydratingCompareIds.has(id);
+        });
+        if (missingIds.length === 0) return;
+
+        missingIds.forEach(id => hydratingCompareIds.add(id));
+        let changed = false;
+        let staleRemoved = false;
+
+        await Promise.all(missingIds.map(async id => {
+            try {
+                const product = await Api.catalog.product(id);
+                if (product) {
+                    cacheCompareProduct(product);
+                    changed = true;
+                }
+            } catch (error) {
+                if (error && error.status === 404) {
+                    compareList = compareList.filter(itemId => itemId !== id);
+                    staleRemoved = true;
+                    changed = true;
+                }
+            } finally {
+                hydratingCompareIds.delete(id);
+            }
+        }));
+
+        if (staleRemoved) {
+            saveCompareIds(compareList);
+            syncCompareButtons();
+        }
+        if (changed) {
+            renderCompareBar();
+        }
+    }
+
+    function syncCompareRouteIfActive() {
+        if (parseHash().path !== '/so-sanh') return;
+        const nextHash = compareList.length ? `#/so-sanh?ids=${compareList.join(',')}` : '#/so-sanh';
+        if (window.location.hash === nextHash) {
+            route();
+        } else {
+            window.location.hash = nextHash;
+        }
     }
 
     function compareProducts(product) {
-        const productId = product.id;
-        if (!compareList.includes(productId)) {
-            compareList.push(productId);
+        const productId = Number(typeof product === 'object' && product !== null ? product.id : product);
+        if (!Number.isInteger(productId) || productId <= 0) {
+            return [...compareList];
         }
+
+        if (typeof product === 'object' && product !== null) {
+            cacheCompareProduct(product);
+        }
+
+        if (compareList.includes(productId)) {
+            return removeCompareId(productId, { notify: true, source: 'toggle' });
+        }
+
+        if (compareList.length >= MAX_COMPARE_ITEMS) {
+            UI.toast(`Chỉ có thể so sánh tối đa ${MAX_COMPARE_ITEMS} sản phẩm.`, 'error');
+            return [...compareList];
+        }
+
+        saveCompareIds([...compareList, productId]);
+        syncCompareButtons();
         renderCompareBar();
-        window.location.hash = `#/so-sanh?ids=${compareList.join(',')}`;
-        return compareList;
+        hydrateCompareMeta();
+
+        if (compareList.length === 1) {
+            UI.toast('Đã thêm vào danh sách so sánh. Chọn thêm ít nhất 1 sản phẩm nữa để so sánh.', 'success');
+        } else {
+            UI.toast('Đã thêm sản phẩm vào danh sách so sánh.', 'success');
+        }
+
+        return [...compareList];
+    }
+
+    function removeCompareId(productId, options = {}) {
+        const id = Number(productId);
+        const next = compareList.filter(item => item !== id);
+        if (next.length === compareList.length) return [...compareList];
+
+        saveCompareIds(next);
+        syncCompareButtons();
+        renderCompareBar();
+
+        if (options.notify) {
+            UI.toast('Đã bỏ sản phẩm khỏi danh sách so sánh.', 'info');
+        }
+        if (options.source === 'bar') {
+            syncCompareRouteIfActive();
+        }
+        return [...compareList];
+    }
+
+    function clearCompareIds(options = {}) {
+        saveCompareIds([]);
+        syncCompareButtons();
+        renderCompareBar();
+
+        if (options.notify) {
+            UI.toast('Đã xóa toàn bộ danh sách so sánh.', 'info');
+        }
+        if (options.source === 'bar') {
+            syncCompareRouteIfActive();
+        }
+        return [];
+    }
+
+    function setCompareIds(ids, products = []) {
+        (products || []).forEach(cacheCompareProduct);
+        saveCompareIds(ids);
+        syncCompareButtons();
+        renderCompareBar();
+        hydrateCompareMeta();
+        return [...compareList];
     }
 
     function renderCompareBar() {
         const existing = document.getElementById('compare-bar');
         if (existing) existing.remove();
-        if (compareList.length === 0) return;
+
+        if (compareList.length === 0) {
+            document.body.classList.remove('has-compare-bar');
+            return;
+        }
+
+        document.body.classList.add('has-compare-bar');
+        const canCompare = compareList.length >= 2;
+        const itemsHtml = compareList.map(id => {
+            const meta = compareMetaCache.get(id) || { id, name: `Sản phẩm #${id}`, mainImageUrl: '' };
+            const label = meta.name || `Sản phẩm #${id}`;
+            const thumbHtml = meta.mainImageUrl
+                ? `<img src="${UI.escapeHtml(meta.mainImageUrl)}" alt="${UI.escapeHtml(label)}">`
+                : `<span class="compare-bar__fallback">${UI.escapeHtml(label.charAt(0).toUpperCase() || '#')}</span>`;
+
+            return `
+                <div class="compare-bar__item" data-compare-item="${id}">
+                    <a class="compare-bar__thumb" href="#/san-pham/${id}" title="${UI.escapeHtml(label)}">${thumbHtml}</a>
+                    <a class="compare-bar__name" href="#/san-pham/${id}" title="${UI.escapeHtml(label)}">${UI.escapeHtml(label)}</a>
+                    <button class="compare-bar__remove" type="button" data-compare-remove="${id}" aria-label="Bỏ ${UI.escapeHtml(label)} khỏi so sánh">×</button>
+                </div>`;
+        }).join('');
 
         const bar = document.createElement('div');
         bar.className = 'compare-bar';
         bar.id = 'compare-bar';
         bar.innerHTML = `
-            <span>Đã chọn <b>${compareList.length}</b> sản phẩm để so sánh</span>
-            <span class="compare-bar__dots">${compareList.map(id => `<span>#${id}</span>`).join('')}</span>
-            <a class="btn btn--primary btn--sm" href="#/so-sanh?ids=${compareList.join(',')}">So sánh ngay</a>
-            <button class="btn btn--ghost btn--sm" type="button" data-compare-clear>×</button>`;
+            <div class="compare-bar__summary">
+                <span class="compare-bar__count">So sánh <b>${compareList.length}/${MAX_COMPARE_ITEMS}</b></span>
+                ${canCompare ? '' : '<span class="compare-bar__hint">Chọn thêm ít nhất 1 sản phẩm nữa để so sánh</span>'}
+            </div>
+            <div class="compare-bar__items">${itemsHtml}</div>
+            <div class="compare-bar__actions">
+                ${canCompare
+                    ? `<a class="btn btn--primary btn--sm" href="#/so-sanh?ids=${compareList.join(',')}" id="compare-bar-go">So sánh ngay</a>`
+                    : '<button class="btn btn--primary btn--sm" type="button" id="compare-bar-go" disabled aria-disabled="true" title="Chọn thêm ít nhất 1 sản phẩm nữa để so sánh">So sánh ngay</button>'}
+                <button class="btn btn--ghost btn--sm" type="button" data-compare-clear>Xóa tất cả</button>
+            </div>`;
         document.body.appendChild(bar);
 
+        bar.querySelectorAll('[data-compare-remove]').forEach(button => {
+            button.addEventListener('click', () => {
+                removeCompareId(Number(button.dataset.compareRemove), { notify: true, source: 'bar' });
+            });
+        });
+
         bar.querySelector('[data-compare-clear]').addEventListener('click', () => {
-            compareList.length = 0;
-            renderCompareBar();
+            clearCompareIds({ notify: true, source: 'bar' });
         });
     }
 
@@ -340,6 +573,8 @@ const App = (() => {
         bindGlobalEvents();
         loadCategories();
         refreshCartBadge();
+        renderCompareBar();
+        hydrateCompareMeta();
 
         window.addEventListener('hashchange', route);
         await route();
@@ -347,5 +582,18 @@ const App = (() => {
 
     document.addEventListener('DOMContentLoaded', init);
 
-    return { init, route, refreshCartBadge, openQuickLogin, compareProducts };
+    return {
+        init,
+        route,
+        refreshCartBadge,
+        openQuickLogin,
+        compareProducts,
+        removeCompareId,
+        clearCompareIds,
+        setCompareIds,
+        getCompareIds,
+        isComparing,
+        syncCompareButtons,
+        normalizeCompareIds
+    };
 })();
