@@ -20,6 +20,9 @@ public static class OrderModuleRegistration
         services.AddOptions<BankTransferOptions>().Bind(configuration.GetSection(BankTransferOptions.SectionName))
             .Validate(options => options.IsValid(), "Payments:BankTransfer: thông tin tài khoản nhận QR không hợp lệ.")
             .ValidateOnStart();
+        services.AddOptions<SePayOptions>().Bind(configuration.GetSection(SePayOptions.SectionName))
+            .Validate(options => options.IsValid(), "Payments:SePay: API key không hợp lệ.")
+            .ValidateOnStart();
         services.AddScoped<PaymentService>();
 
         services.AddScoped<IOrderRepository, OrderRepository>();

@@ -59,6 +59,12 @@ services:
       Payments__BankTransfer__BankName: ${QR_BANK_NAME:-}
       Payments__BankTransfer__AccountNumber: ${QR_BANK_ACCOUNT_NUMBER:-}
       Payments__BankTransfer__AccountName: ${QR_BANK_ACCOUNT_NAME:-}
+      Payments__SePay__Enabled: ${SEPAY_ENABLED:-false}
+      Payments__SePay__Environment: ${SEPAY_ENVIRONMENT:-sandbox}
+      Payments__SePay__MerchantId: ${SEPAY_MERCHANT_ID:-}
+      Payments__SePay__MerchantSecretKey: ${SEPAY_MERCHANT_SECRET_KEY:-}
+      Payments__SePay__IpnSecretKey: ${SEPAY_IPN_SECRET_KEY:-}
+      Payments__SePay__PublicOrigin: ${PUBLIC_ORIGIN:-https://phonestore.lazi.id.vn}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
       Database__AutoSeedSample: "true"

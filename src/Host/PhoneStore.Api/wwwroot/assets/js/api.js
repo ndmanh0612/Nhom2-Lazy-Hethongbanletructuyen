@@ -282,6 +282,7 @@ const Api = (() => {
 
         async paymentOptions() { return request('/orders/payment-options'); },
         async payment(orderId) { return request(`/orders/${orderId}/payment`); },
+        async sepayCheckout(orderId) { return request(`/orders/${orderId}/payment/checkout`, { method: 'POST' }); },
 
         async cancel(orderId, reason) {
             return request(`/orders/${orderId}/cancel`, { method: 'POST', body: { reason } });

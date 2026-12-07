@@ -985,7 +985,7 @@ const Pages = (() => {
             </div>`);
 
         bindOrderActions();
-        bindPaymentActions(order.id);
+        bindPaymentActions(order.id, payment);
     }
 
     function paymentLabel(status) {
@@ -994,23 +994,26 @@ const Pages = (() => {
 
     function paymentPanel(payment) {
         const isStaff = Api.isStaff();
-        const canConfirm = isStaff && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING';
+        const gatewayPayment = payment.confirmationMode === 'SEPAY_GATEWAY';
+        const canConfirm = !gatewayPayment && isStaff && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING';
         const canRefund = isStaff && payment.paymentStatus === 'REFUND_PENDING';
         const qr = payment.qrImageDataUrl && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(payment.qrImageDataUrl)
             ? `<img class="payment-qr" src="${payment.qrImageDataUrl}" alt="Mã QR chuyển khoản cho đơn ${escapeHtml(payment.orderNumber)}" width="280" height="280">` : '';
         return `<section class="payment-panel" aria-label="Thanh toán chuyển khoản QR">
             <div><h3>Thanh toán QR · ${escapeHtml(paymentLabel(payment.paymentStatus))}</h3>
+                ${gatewayPayment ? '<p>Thanh toán an toàn qua cổng SePay. Trạng thái đơn sẽ tự cập nhật sau khi SePay xác nhận giao dịch.</p>' : `
                 <p>Ngân hàng: <b>${escapeHtml(payment.bankName)}</b><br>Chủ tài khoản: <b>${escapeHtml(payment.accountName)}</b></p>
                 <div class="payment-copy-row"><span>Số tài khoản: <b>${escapeHtml(payment.accountNumber)}</b></span>
                     <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.accountNumber)}">Sao chép STK</button></div>
                 <div class="payment-copy-row"><span>Số tiền: <b>${formatCurrency(payment.amount)}</b></span>
                     <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${payment.amount}">Sao chép số tiền</button></div>
                 <div class="payment-copy-row"><span>Nội dung: <b>${escapeHtml(payment.transferReference)}</b></span>
-                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.transferReference)}">Sao chép nội dung</button></div>
+                    <button type="button" class="btn btn--outline btn--sm" data-copy-payment="${escapeHtml(payment.transferReference)}">Sao chép nội dung</button></div>`}
                 ${qr ? `<p>Quét bằng ứng dụng ngân hàng, kiểm tra người nhận và chuyển đúng số tiền, đúng nội dung trên.
-                    Nhân viên sẽ xác nhận sau khi đối soát giao dịch.</p>` : ''}
+                    ${payment.confirmationMode === 'AUTOMATIC' ? 'Hệ thống sẽ tự xác nhận sau khi nhận được thông báo giao dịch từ ngân hàng.' : 'Nhân viên sẽ xác nhận sau khi đối soát giao dịch.'}</p>` : ''}
                 ${payment.orderStatus === 'CANCELLED' ? '<p>Đơn đã hủy. Vui lòng không chuyển tiền cho đơn này.</p>' : ''}
                 ${payment.paymentStatus === 'REFUND_PENDING' ? '<p>Khoản tiền đã nhận đang chờ nhân viên hoàn lại và đối soát.</p>' : ''}
+                ${gatewayPayment && payment.paymentStatus === 'UNPAID' && payment.orderStatus === 'PENDING' && !isStaff ? '<button type="button" class="btn btn--primary" id="checkout-sepay">Thanh toán qua SePay</button>' : ''}
                 <button type="button" class="btn btn--outline btn--sm" id="refresh-qr-payment">Kiểm tra trạng thái</button>
             </div>
             ${qr ? `<div class="payment-qr-wrap">${qr}</div>` : ''}
@@ -1025,11 +1028,11 @@ const Pages = (() => {
                 <button type="submit" class="btn btn--primary">${canRefund ? 'Xác nhận đã hoàn tiền' : 'Xác nhận đã nhận tiền'}</button>
             </form>` : ''}
             ${payment.receipts?.length ? `<div class="payment-receipts"><h4>Lịch sử đối soát</h4>${payment.receipts.map(receipt =>
-                `<p>${receipt.kind === 'REFUND' ? 'Đã hoàn' : 'Đã nhận'} ${formatCurrency(receipt.amount)} · Mã giao dịch <b>${escapeHtml(receipt.bankTransactionId)}</b> · ${formatDate(receipt.confirmedAt)}</p>`).join('')}</div>` : ''}
+                `<p>${receipt.kind === 'REFUND' ? 'Đã hoàn' : 'Đã nhận'} ${formatCurrency(receipt.amount)} · ${receipt.automaticallyConfirmed ? 'xác nhận tự động' : 'nhân viên xác nhận'} · Mã giao dịch <b>${escapeHtml(receipt.bankTransactionId)}</b> · ${formatDate(receipt.confirmedAt)}</p>`).join('')}</div>` : ''}
         </section>`;
     }
 
-    function bindPaymentActions(orderId) {
+    function bindPaymentActions(orderId, payment) {
         document.querySelectorAll('[data-copy-payment]').forEach(button => button.addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(button.dataset.copyPayment); UI.toast('Đã sao chép.', 'success'); }
             catch { UI.toast('Không sao chép được. Vui lòng chọn và sao chép nội dung hiển thị.', 'error'); }
@@ -1039,6 +1042,27 @@ const Pages = (() => {
             refresh.disabled = true;
             try { await orderDetail(new URLSearchParams({ id: orderId })); }
             catch (error) { UI.toast(error.message, 'error'); refresh.disabled = false; }
+        });
+        document.getElementById('checkout-sepay')?.addEventListener('click', async event => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+                const checkout = await Api.order.sepayCheckout(orderId);
+                const expectedHost = checkout.actionUrl === 'https://pay.sepay.vn/v1/checkout/init'
+                    || checkout.actionUrl === 'https://pay-sandbox.sepay.vn/v1/checkout/init';
+                if (!expectedHost || !checkout.fields || typeof checkout.fields !== 'object')
+                    throw new Error('Thông tin checkout SePay không hợp lệ.');
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = checkout.actionUrl;
+                Object.entries(checkout.fields).forEach(([name, value]) => {
+                    const input = document.createElement('input');
+                    input.type = 'hidden'; input.name = name; input.value = String(value);
+                    form.appendChild(input);
+                });
+                document.body.appendChild(form);
+                form.submit();
+            } catch (error) { UI.toast(error.message, 'error'); button.disabled = false; }
         });
         const form = document.getElementById('reconcile-qr-payment');
         form?.addEventListener('submit', async event => {
