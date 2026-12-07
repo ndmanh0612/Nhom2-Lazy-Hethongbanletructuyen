@@ -300,6 +300,15 @@ const Api = (() => {
     /* ---------------- Inventory & staff (FR-10, FR-11, FR-14, FR-15) ---------------- */
 
     const admin = {
+        async products(query = {}) { return request(`/admin/products?${new URLSearchParams(query)}`); },
+        async product(id) { return request(`/admin/products/${id}`); },
+        async createProduct(payload) { return request('/admin/products', { method: 'POST', body: payload }); },
+        async updateProduct(id, payload) { return request(`/admin/products/${id}`, { method: 'PUT', body: payload }); },
+        async deleteProduct(id) { return request(`/admin/products/${id}`, { method: 'DELETE' }); },
+        async variants(query = {}) { return request(`/admin/products/variants?${new URLSearchParams(query)}`); },
+        async updateVariant(id, payload) { return request(`/admin/products/variants/${id}`, { method: 'PUT', body: payload }); },
+        async adjustStock(payload) { return request('/admin/inventory/stocks/adjust', { method: 'POST', body: payload }); },
+        async codOrders(query = {}) { return request(`/admin/orders/cod-orders?${new URLSearchParams(query)}`); },
         async qrPayments(query = {}) {
             return request(`/admin/orders/qr-payments?${new URLSearchParams(query)}`);
         },

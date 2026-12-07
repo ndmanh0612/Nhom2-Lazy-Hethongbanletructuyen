@@ -111,6 +111,8 @@ public class OrderRepository : IOrderRepository
     /// <summary>
     /// FR-11 (N2LHTBLTT-28): Truy vấn các đơn đã giao thành công (đã thu COD).
     /// </summary>
+    public IQueryable<OrderEntity> QueryCodOrders() => _dbContext.Orders.AsNoTracking().Where(order => order.PaymentMethod == "COD");
+
     public IQueryable<OrderEntity> QueryDelivered()
     {
         return _dbContext.Orders

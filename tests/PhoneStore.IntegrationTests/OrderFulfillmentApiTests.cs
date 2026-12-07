@@ -212,6 +212,22 @@ public class OrderFulfillmentApiTests : IAsyncLifetime
         matched.GetProperty("collectedAmount").GetInt64().Should().Be(order.TotalAmount);
     }
 
+    [Fact]
+    public async Task Staff_cod_queue_filters_status_and_rejects_customers()
+    {
+        var order = await CreateOrderAsync();
+        var response = await _staffClient.GetAsync("/api/v1/admin/orders/cod-orders?status=PENDING&page=1&pageSize=100");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var data = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data");
+        var items = data.GetProperty("items").EnumerateArray().ToList();
+        items.Should().Contain(item => item.GetProperty("id").GetInt64() == order.Id);
+        items.Should().OnlyContain(item => item.GetProperty("paymentMethod").GetString() == "COD" && item.GetProperty("status").GetString() == "PENDING");
+        using var customer = await AuthTestHelper.CreateAuthenticatedCustomerAsync(_factory);
+        (await customer.GetAsync("/api/v1/admin/orders/cod-orders")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var anonymous = _factory.CreateClient();
+        (await anonymous.GetAsync("/api/v1/admin/orders/cod-orders")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------

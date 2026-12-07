@@ -45,6 +45,22 @@ public class ProductsController : ControllerBase
         return Ok(ApiResponse<ProductDetailDto>.Ok(result.Value));
     }
 
+    [HttpGet("/api/v1/admin/products")]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
+    public async Task<IActionResult> GetAdminProducts([FromQuery] ProductFilterQuery query, CancellationToken cancellationToken)
+    {
+        var result = await _catalogService.GetProductsAsync(query, cancellationToken, includeInactive: true);
+        return Ok(ApiResponse<PagedResult<ProductDto>>.Ok(result.Value));
+    }
+
+    [HttpGet("/api/v1/admin/products/{productId:long}")]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
+    public async Task<IActionResult> GetAdminProduct(long productId, CancellationToken cancellationToken)
+    {
+        var result = await _catalogService.GetProductByIdAsync(productId, cancellationToken, includeInactive: true);
+        return Ok(ApiResponse<ProductDetailDto>.Ok(result.Value));
+    }
+
     // -----------------------------------------------------------------------
     // FR-13 (N2LHTBLTT-18): Quản trị sản phẩm / SKU / giá / thông số kỹ thuật.
     // -----------------------------------------------------------------------

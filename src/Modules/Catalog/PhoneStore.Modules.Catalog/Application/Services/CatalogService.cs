@@ -25,8 +25,8 @@ public interface ICatalogService
     Task<Result<BrandDto>> UpdateBrandAsync(long brandId, UpdateBrandRequest request, CancellationToken cancellationToken = default);
     Task<Result<string>> DeleteBrandAsync(long brandId, CancellationToken cancellationToken = default);
 
-    Task<Result<PagedResult<ProductDto>>> GetProductsAsync(ProductFilterQuery query, CancellationToken cancellationToken = default);
-    Task<Result<ProductDetailDto>> GetProductByIdAsync(long id, CancellationToken cancellationToken = default);
+    Task<Result<PagedResult<ProductDto>>> GetProductsAsync(ProductFilterQuery query, CancellationToken cancellationToken = default, bool includeInactive = false);
+    Task<Result<ProductDetailDto>> GetProductByIdAsync(long id, CancellationToken cancellationToken = default, bool includeInactive = false);
 
     // FR-13 (N2LHTBLTT-18): CRUD sản phẩm / SKU / giá / thông số kỹ thuật.
     Task<Result<ProductDetailDto>> CreateProductAsync(CreateProductRequest request, CancellationToken cancellationToken = default);
@@ -309,7 +309,7 @@ public class CatalogService : ICatalogService
         return sb.ToString().Normalize(NormalizationForm.FormC);
     }
 
-    public async Task<Result<PagedResult<ProductDto>>> GetProductsAsync(ProductFilterQuery query, CancellationToken cancellationToken = default)
+    public async Task<Result<PagedResult<ProductDto>>> GetProductsAsync(ProductFilterQuery query, CancellationToken cancellationToken = default, bool includeInactive = false)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -359,7 +359,7 @@ public class CatalogService : ICatalogService
 
         var baseQuery = _dbContext.Products
             .AsNoTracking()
-            .Where(p => p.IsActive);
+            .Where(p => includeInactive || p.IsActive);
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
@@ -369,7 +369,7 @@ public class CatalogService : ICatalogService
 
             var candidates = await (
                 from p in _dbContext.Products.AsNoTracking()
-                where p.IsActive
+                where includeInactive || p.IsActive
                 join b in _dbContext.Brands.AsNoTracking() on p.BrandId equals b.Id
                 join c in _dbContext.Categories.AsNoTracking() on p.CategoryId equals c.Id
                 select new { p.Id, p.Name, Brand = b.Name, Category = c.Name })
@@ -472,9 +472,9 @@ public class CatalogService : ICatalogService
         return Result.Success(PagedResult<ProductDto>.Create(dtoList, page, pageSize, totalCount));
     }
 
-    public async Task<Result<ProductDetailDto>> GetProductByIdAsync(long id, CancellationToken cancellationToken = default)
+    public async Task<Result<ProductDetailDto>> GetProductByIdAsync(long id, CancellationToken cancellationToken = default, bool includeInactive = false)
     {
-        var product = await LoadProductAsync(id, includeInactive: false, cancellationToken);
+        var product = await LoadProductAsync(id, includeInactive, cancellationToken);
 
         if (product == null)
         {
@@ -489,7 +489,7 @@ public class CatalogService : ICatalogService
             .AsNoTracking()
             .FirstOrDefaultAsync(b => b.Id == product.BrandId, cancellationToken);
 
-        var detail = ToDetailDto(product, category?.Name, brand?.Name);
+        var detail = ToDetailDto(product, category?.Name, brand?.Name, includeInactive);
         return Result.Success(await WithFlashSaleAsync(detail, cancellationToken));
     }
 
@@ -932,10 +932,10 @@ public class CatalogService : ICatalogService
             variant.OriginalPrice);
     }
 
-    private static ProductDetailDto ToDetailDto(Product product, string? categoryName, string? brandName)
+    private static ProductDetailDto ToDetailDto(Product product, string? categoryName, string? brandName, bool includeInactive = false)
     {
         var variantDtos = product.Variants
-            .Where(v => v.IsActive)
+            .Where(v => includeInactive || v.IsActive)
             .OrderBy(v => v.Id)
             .Select(ToVariantDto)
             .ToList();

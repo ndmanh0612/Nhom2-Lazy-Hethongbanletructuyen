@@ -36,6 +36,7 @@ public interface IOrderRepository
     /// FR-11 (N2LHTBLTT-28): Truy vấn các đơn đã giao thành công (đã thu COD).
     /// </summary>
     IQueryable<OrderEntity> QueryDelivered();
+    IQueryable<OrderEntity> QueryCodOrders();
 
     Task<bool> ExistsOrderNumberAsync(string orderNumber, CancellationToken cancellationToken = default);
     Task AddAsync(OrderEntity order, CancellationToken cancellationToken = default);

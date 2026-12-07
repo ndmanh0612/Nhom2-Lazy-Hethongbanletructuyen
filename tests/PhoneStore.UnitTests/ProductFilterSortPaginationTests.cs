@@ -79,6 +79,24 @@ public class ProductFilterSortPaginationTests
         await dbContext.SaveChangesAsync();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Samsung Galaxy S20")]
+    public async Task Admin_catalog_can_find_hidden_products_without_exposing_them_publicly(string? search)
+    {
+        using var db = CreateInMemoryDbContext();
+        await SeedStandardCatalogAsync(db);
+        var service = new CatalogService(db);
+        var query = new ProductFilterQuery(search, null, null, null, null, "newest");
+        var admin = await service.GetProductsAsync(query, includeInactive: true);
+        admin.Value.Items.Should().Contain(item => !item.IsActive && item.Name.Contains("S20"));
+        var storefront = await service.GetProductsAsync(query);
+        storefront.Value.Items.Should().OnlyContain(item => item.IsActive);
+        var hidden = admin.Value.Items.Single(item => !item.IsActive);
+        (await service.GetProductByIdAsync(hidden.Id, includeInactive: true)).Value.IsActive.Should().BeFalse();
+        await Assert.ThrowsAsync<NotFoundException>(() => service.GetProductByIdAsync(hidden.Id));
+    }
+
     // ==========================================
     // 1. VALIDATION TESTS
     // ==========================================

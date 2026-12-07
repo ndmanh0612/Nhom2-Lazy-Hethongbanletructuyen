@@ -161,6 +161,14 @@ public class OrdersController : ControllerBase
         return Ok(ApiResponse<PagedResult<CodCollectionDto>>.Ok(result.Value));
     }
 
+    [HttpGet("/api/v1/admin/orders/cod-orders")]
+    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    public async Task<IActionResult> GetCodOrders([FromQuery] OrderFilterQuery query, CancellationToken cancellationToken)
+    {
+        var result = await _orderService.GetCodOrdersAsync(query, cancellationToken);
+        return Ok(ApiResponse<PagedResult<OrderDto>>.Ok(result.Value));
+    }
+
     private long RequireUserId()
     {
         return _currentUser.UserId

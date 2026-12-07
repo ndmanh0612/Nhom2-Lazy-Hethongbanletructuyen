@@ -25,6 +25,7 @@ namespace PhoneStore.Modules.Order.Application.Services;
 public interface IOrderService
 {
     Task<Result<OrderDto>> CheckoutAsync(long customerId, CheckoutRequest request, CancellationToken cancellationToken = default);
+    Task<Result<PagedResult<OrderDto>>> GetCodOrdersAsync(OrderFilterQuery query, CancellationToken cancellationToken = default);
     Task<Result<PagedResult<OrderDto>>> GetOrdersAsync(long customerId, OrderFilterQuery query, CancellationToken cancellationToken = default);
     /// <summary>Chi tiết đơn: khách chỉ thấy đơn của mình (khác → 404), nhân viên thấy mọi đơn.</summary>
     Task<Result<OrderDetailDto>> GetOrderAsync(long orderId, ClaimsPrincipal user, CancellationToken cancellationToken = default);
@@ -364,6 +365,20 @@ public class OrderService : IOrderService
         // Huỷ do giao thất bại cũng được ghi vào Outbox để hoàn kho / hoàn suất flash sale.
 
         return Result.Success(ToDetailDto(order));
+    }
+
+    public async Task<Result<PagedResult<OrderDto>>> GetCodOrdersAsync(OrderFilterQuery query, CancellationToken cancellationToken = default)
+    {
+        var source = _orderRepository.QueryCodOrders();
+        if (query.Status.HasValue) source = source.Where(order => order.Status == query.Status.Value);
+        if (query.FromDate.HasValue) source = source.Where(order => order.CreatedAt >= query.FromDate.Value);
+        if (query.ToDate.HasValue) source = source.Where(order => order.CreatedAt <= query.ToDate.Value);
+        var page = Math.Max(1, query.Page);
+        var size = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
+        var count = await source.LongCountAsync(cancellationToken);
+        var orders = await source.OrderByDescending(order => order.CreatedAt).ThenByDescending(order => order.Id)
+            .Skip((page - 1) * size).Take(size).Include(order => order.Items).ToListAsync(cancellationToken);
+        return Result.Success(PagedResult<OrderDto>.Create(orders.Select(ToDto).ToList(), page, size, count));
     }
 
     public async Task<Result<PagedResult<CodCollectionDto>>> GetCodCollectionsAsync(

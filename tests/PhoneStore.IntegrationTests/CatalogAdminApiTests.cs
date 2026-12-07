@@ -39,6 +39,30 @@ public class CatalogAdminApiTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task Admin_catalog_reads_hidden_products_and_rejects_other_roles()
+    {
+        using var admin = await AuthTestHelper.CreateAuthenticatedAdminAsync(_factory);
+        var categories = await admin.GetFromJsonAsync<JsonElement>("/api/v1/categories", Json);
+        var brands = await admin.GetFromJsonAsync<JsonElement>("/api/v1/brands", Json);
+        var categoryId = categories.GetProperty("data")[0].GetProperty("id").GetInt64();
+        var brandId = brands.GetProperty("data")[0].GetProperty("id").GetInt64();
+        var name = $"Hidden-{Guid.NewGuid():N}";
+        var create = await admin.PostAsJsonAsync("/api/v1/admin/products", new { categoryId, brandId, name, description = "Test", specificationsJson = "{}" }, Json);
+        create.StatusCode.Should().Be(HttpStatusCode.Created);
+        var id = (await create.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data").GetProperty("id").GetInt64();
+        (await admin.PutAsJsonAsync($"/api/v1/admin/products/{id}", new { categoryId, brandId, name, description = "Test", specificationsJson = "{}", isActive = false }, Json)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var list = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/products?search={name}", Json);
+        list.GetProperty("data").GetProperty("items").EnumerateArray().Should().Contain(item => item.GetProperty("id").GetInt64() == id);
+        (await admin.GetAsync($"/api/v1/admin/products/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var anonymous = _factory.CreateClient();
+        (await anonymous.GetAsync($"/api/v1/products/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await anonymous.GetAsync("/api/v1/admin/products")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await _staffClient.GetAsync("/api/v1/admin/products")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var customer = await AuthTestHelper.CreateAuthenticatedCustomerAsync(_factory);
+        (await customer.GetAsync($"/api/v1/admin/products/{id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     // ---------------------------------------------------------------------
     // FR-12: Danh mục.
     // ---------------------------------------------------------------------

@@ -252,6 +252,7 @@ const App = (() => {
         const modal = document.getElementById('quick-login-modal');
         if (!modal) return;
 
+        Pages.addPasswordToggles(document.getElementById('quick-login-form'));
         modal.querySelectorAll('[data-close-modal]').forEach(node => node.addEventListener('click', () => UI.closeModal('quick-login-modal')));
         document.getElementById('quick-login-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -308,13 +309,17 @@ const App = (() => {
             timer = setTimeout(renderSuggestions, 250);
         });
 
+        function search() {
+            clearTimeout(timer);
+            suggest.hidden = true;
+            const keyword = input.value.trim();
+            const hash = keyword ? `#/san-pham?search=${encodeURIComponent(keyword)}` : '#/san-pham';
+            if (window.location.hash === hash) route();
+            else window.location.hash = hash;
+        }
+        document.querySelector('.search__btn').addEventListener('click', search);
         input.addEventListener('keydown', event => {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                suggest.hidden = true;
-                const keyword = input.value.trim();
-                window.location.hash = keyword ? `#/san-pham?search=${encodeURIComponent(keyword)}` : '#/san-pham';
-            }
+            if (event.key === 'Enter') { event.preventDefault(); search(); }
         });
 
         document.addEventListener('click', event => {
