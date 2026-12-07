@@ -12,19 +12,26 @@ namespace PhoneStore.Modules.Order.Endpoints;
 [ApiController]
 [Route("api/v1/orders")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class PaymentsController(PaymentService payments, IOptions<BankTransferOptions> options) : ControllerBase
+public sealed class PaymentsController(PaymentService payments, IOptions<BankTransferOptions> options,
+    IOptions<SePayOptions> sePayOptions) : ControllerBase
 {
     [HttpGet("payment-options")]
     [Authorize(Policy = AuthorizationPolicies.RequireCustomer)]
     public IActionResult Options() => Ok(ApiResponse<object>.Ok(new
     {
-        qrEnabled = options.Value.Enabled && options.Value.IsValid(), currency = "VND", confirmationMode = "MANUAL"
+        qrEnabled = options.Value.Enabled && options.Value.IsValid(), currency = "VND",
+        confirmationMode = sePayOptions.Value.Enabled ? "SEPAY_GATEWAY" : "MANUAL"
     }));
 
     [HttpGet("{orderId:long}/payment")]
     [Authorize(Policy = AuthorizationPolicies.RequireAuthenticated)]
     public async Task<IActionResult> Get(long orderId, CancellationToken cancellationToken) =>
         Ok(ApiResponse<OrderPaymentDto>.Ok(await payments.GetAsync(orderId, User, cancellationToken)));
+
+    [HttpPost("{orderId:long}/payment/checkout")]
+    [Authorize(Policy = AuthorizationPolicies.RequireCustomer)]
+    public async Task<IActionResult> StartCheckout(long orderId, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<SePayCheckoutDto>.Ok(await payments.CreateSePayCheckoutAsync(orderId, User, cancellationToken)));
 
     [HttpGet("/api/v1/admin/orders/qr-payments")]
     [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
