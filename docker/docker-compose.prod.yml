@@ -65,6 +65,14 @@ services:
       Payments__SePay__MerchantSecretKey: ${SEPAY_MERCHANT_SECRET_KEY:-}
       Payments__SePay__IpnSecretKey: ${SEPAY_IPN_SECRET_KEY:-}
       Payments__SePay__PublicOrigin: ${PUBLIC_ORIGIN:-https://phonestore.lazi.id.vn}
+      Email__Smtp__Enabled: ${EMAIL_SMTP_ENABLED:-false}
+      Email__Smtp__Host: ${EMAIL_SMTP_HOST:-}
+      Email__Smtp__Port: ${EMAIL_SMTP_PORT:-587}
+      Email__Smtp__Username: ${EMAIL_SMTP_USERNAME:-}
+      Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
+      Email__Smtp__FromAddress: ${EMAIL_SMTP_FROM_ADDRESS:-}
+      Email__Smtp__FromName: ${EMAIL_SMTP_FROM_NAME:-PhoneStore}
+      Email__Smtp__EnableSsl: ${EMAIL_SMTP_ENABLE_SSL:-true}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
       Database__AutoSeedSample: "true"

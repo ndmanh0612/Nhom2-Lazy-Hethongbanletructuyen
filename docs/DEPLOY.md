@@ -110,6 +110,7 @@ docker compose -f docker/docker-compose.prod.yml --env-file docker/env.prod down
 | `Database__AutoSeedSample` | API | `true` → thêm dữ liệu mẫu phong phú (23 sản phẩm, ảnh SVG, tồn kho khớp catalog/inventory). Mặc định `false` |
 | `Swagger__Enabled` | API | Bật Swagger cho môi trường demo/staging |
 | `Cors__AllowedOrigins__0` | API | Origin public của storefront (nếu tách domain) |
+| `EMAIL_SMTP_*` | API | SMTP gửi mã OTP đặt lại mật khẩu. Dùng host/cổng 587 STARTTLS, tài khoản, app password và địa chỉ gửi đã xác minh. Chỉ bật `EMAIL_SMTP_ENABLED=true` khi đã điền đủ; nếu thiếu, endpoint quên mật khẩu trả 503 và không tạo/lộ OTP. |
 
 ---
 

@@ -23,6 +23,9 @@ public static class IdentityModuleRegistration
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<IRefreshTokenStore, RefreshTokenStore>();
 
+        services.Configure<PasswordResetSmtpOptions>(configuration.GetSection(PasswordResetSmtpOptions.SectionName));
+        services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
+
         services.AddScoped<IIdentityService, IdentityService>();
 
         return services;

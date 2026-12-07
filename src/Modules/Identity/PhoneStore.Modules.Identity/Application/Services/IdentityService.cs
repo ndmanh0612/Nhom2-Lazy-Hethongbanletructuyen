@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +49,7 @@ public class IdentityService : IIdentityService
     private readonly IRefreshTokenStore _refreshTokenStore;
     private readonly ILogger<IdentityService>? _logger;
     private readonly IHostEnvironment? _environment;
+    private readonly IPasswordResetEmailSender? _passwordResetEmailSender;
 
     public IdentityService(
         IdentityDbContext dbContext,
@@ -55,7 +57,8 @@ public class IdentityService : IIdentityService
         ITokenService tokenService,
         IRefreshTokenStore refreshTokenStore,
         ILogger<IdentityService>? logger = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        IPasswordResetEmailSender? passwordResetEmailSender = null)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
@@ -63,6 +66,7 @@ public class IdentityService : IIdentityService
         _refreshTokenStore = refreshTokenStore;
         _logger = logger;
         _environment = environment;
+        _passwordResetEmailSender = passwordResetEmailSender;
     }
 
     // -----------------------------------------------------------------------
@@ -473,36 +477,81 @@ public class IdentityService : IIdentityService
         CancellationToken cancellationToken = default)
     {
         const string genericMessage = "Nếu email tồn tại trong hệ thống, mã xác nhận đặt lại mật khẩu đã được tạo (hiệu lực 10 phút).";
+        var isDevelopment = _environment?.IsDevelopment() == true;
+        if (!isDevelopment && _passwordResetEmailSender?.IsConfigured != true)
+        {
+            throw new AppException("Chức năng đặt lại mật khẩu chưa được cấu hình gửi email.",
+                "PASSWORD_RESET_EMAIL_NOT_CONFIGURED", HttpStatusCode.ServiceUnavailable);
+        }
+
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-
-        var user = await _dbContext.Users
-            .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
-
-        if (user is null || !user.IsActive)
-        {
-            return Result.Success(new ForgotPasswordResponseDto(genericMessage));
-        }
-
         var now = DateTimeOffset.UtcNow;
-        var activeTokens = await _dbContext.PasswordResetTokens
-            .Where(t => t.UserId == user.Id && t.UsedAt == null)
-            .ToListAsync(cancellationToken);
+        var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        long userId;
+        string email;
+        string fullName;
 
-        foreach (var existing in activeTokens)
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            existing.MarkUsed(now);
+            var user = await _dbContext.Users
+                .FromSqlInterpolated($"SELECT * FROM identity.users WHERE \"Email\" = {normalizedEmail} FOR UPDATE")
+                .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
+
+            if (user is null || !user.IsActive)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return Result.Success(new ForgotPasswordResponseDto(genericMessage));
+            }
+
+            var latestTokenCreatedAt = await _dbContext.PasswordResetTokens
+                .Where(t => t.UserId == user.Id)
+                .OrderByDescending(t => t.CreatedAt)
+                .Select(t => (DateTimeOffset?)t.CreatedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (latestTokenCreatedAt is not null && latestTokenCreatedAt.Value > now.AddSeconds(-60))
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return Result.Success(new ForgotPasswordResponseDto(genericMessage));
+            }
+
+            var activeTokens = await _dbContext.PasswordResetTokens
+                .Where(t => t.UserId == user.Id && t.UsedAt == null)
+                .ToListAsync(cancellationToken);
+            foreach (var existing in activeTokens)
+                existing.MarkUsed(now);
+
+            _dbContext.PasswordResetTokens.Add(PasswordResetToken.Create(
+                user.Id, ComputeSha256Hex(otp), now.AddMinutes(10)));
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            userId = user.Id;
+            email = user.Email;
+            fullName = user.FullName;
         }
 
-        var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        var codeHash = ComputeSha256Hex(otp);
+        if (isDevelopment)
+            return Result.Success(new ForgotPasswordResponseDto(genericMessage, otp));
 
-        _dbContext.PasswordResetTokens.Add(PasswordResetToken.Create(user.Id, codeHash, now.AddMinutes(10)));
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _passwordResetEmailSender!.SendAsync(email, fullName, otp, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Do not leave a usable code when delivery failed; never log the OTP or recipient.
+            await using var failedDeliveryTransaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var failedToken = await _dbContext.PasswordResetTokens
+                .Where(t => t.UserId == userId && t.UsedAt == null)
+                .OrderByDescending(t => t.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            failedToken?.MarkUsed(DateTimeOffset.UtcNow);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await failedDeliveryTransaction.CommitAsync(cancellationToken);
+            _logger?.LogWarning(exception, "Password reset email delivery failed.");
+        }
 
-        _logger?.LogInformation("Password reset OTP generated for {Email}: {Otp}", normalizedEmail, otp);
-
-        var devOtp = _environment?.IsDevelopment() == true ? otp : null;
-        return Result.Success(new ForgotPasswordResponseDto(genericMessage, devOtp));
+        return Result.Success(new ForgotPasswordResponseDto(genericMessage));
     }
 
     public async Task<Result> ResetPasswordWithOtpAsync(
@@ -511,6 +560,7 @@ public class IdentityService : IIdentityService
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var now = DateTimeOffset.UtcNow;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var user = await _dbContext.Users
             .FromSqlInterpolated($"SELECT * FROM identity.users WHERE \"Email\" = {normalizedEmail} FOR UPDATE")
@@ -538,10 +588,10 @@ public class IdentityService : IIdentityService
         {
             token.RegisterFailure(now);
             await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             throw new ValidationException("code", "Mã xác nhận không chính xác.");
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         token.MarkUsed(now);
         user.UpdatePassword(_passwordHasher.HashPassword(request.NewPassword));
         await _dbContext.SaveChangesAsync(cancellationToken);
