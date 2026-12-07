@@ -57,12 +57,12 @@ public sealed class PaymentService(OrderDbContext database, ICheckoutTransaction
             ["operation"] = "PURCHASE",
             ["order_description"] = $"PhoneStore order {order.OrderNumber}",
             ["order_invoice_number"] = order.TransferReference!,
+            ["customer_id"] = order.CustomerId.ToString(CultureInfo.InvariantCulture),
+            ["payment_method"] = "BANK_TRANSFER",
             ["success_url"] = resultUrl + "?payment=success",
             ["error_url"] = resultUrl + "?payment=error",
             ["cancel_url"] = resultUrl + "?payment=cancel",
-            ["lang"] = "vi",
-            ["payment_method"] = "BANK_TRANSFER",
-            ["customer_id"] = order.CustomerId.ToString(CultureInfo.InvariantCulture)
+            ["lang"] = "vi"
         };
         fields["signature"] = SignCheckoutFields(fields, sePayOptions.Value.MerchantSecretKey);
         return new SePayCheckoutDto(sePayOptions.Value.CheckoutUrl, fields);
