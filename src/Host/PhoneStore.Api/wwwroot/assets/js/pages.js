@@ -1319,6 +1319,7 @@ const Pages = (() => {
                         <label class="field"><span class="field__label">Mật khẩu</span><input type="password" name="password" required placeholder="••••••••" autocomplete="current-password"></label>
                         <div class="form__error" id="login-error" hidden></div>
                         <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
+                        <p class="form__hint"><a href="#/quen-mat-khau">Quên mật khẩu?</a></p>
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
                     </form>
                 </div>
@@ -1342,6 +1343,145 @@ const Pages = (() => {
                 button.disabled = false;
             }
         });
+    }
+
+    function forgotPassword() {
+        if (Api.isAuthenticated()) {
+            window.location.hash = '#/tai-khoan';
+            return;
+        }
+
+        let targetEmail = '';
+
+        const renderStep1 = () => {
+            UI.render(`
+                <div class="container">
+                    <div class="auth-card">
+                        <h2>Quên mật khẩu</h2>
+                        <p>Nhập email tài khoản của bạn để nhận mã xác nhận (OTP 6 số).</p>
+                        <form class="form" id="forgot-form" novalidate>
+                            <label class="field">
+                                <span class="field__label">Email *</span>
+                                <input type="email" name="email" required value="${escapeHtml(targetEmail)}" placeholder="ban@email.com" autocomplete="email">
+                            </label>
+                            <div class="form__error" id="forgot-error" hidden></div>
+                            <button class="btn btn--primary btn--block" type="submit">Gửi mã xác nhận</button>
+                            <p class="form__hint">Nhớ mật khẩu rồi? <a href="#/dang-nhap">Quay lại đăng nhập</a></p>
+                        </form>
+                    </div>
+                </div>`);
+
+            document.getElementById('forgot-form').addEventListener('submit', async event => {
+                event.preventDefault();
+                const form = event.target;
+                const errorBox = document.getElementById('forgot-error');
+                const email = form.email.value.trim();
+                errorBox.hidden = true;
+
+                if (!email || !VN_RULES.email.test(email)) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = 'Vui lòng nhập email hợp lệ.';
+                    return;
+                }
+
+                const button = form.querySelector('button[type="submit"]');
+                button.disabled = true;
+                try {
+                    const res = await Api.auth.forgotPassword(email);
+                    targetEmail = email;
+                    UI.toast(res.message || 'Đã gửi mã xác nhận.', 'success');
+                    renderStep2(res.devOtp || '');
+                } catch (error) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = formatAuthError(error);
+                    button.disabled = false;
+                }
+            });
+        };
+
+        const renderStep2 = (devOtp = '') => {
+            const devHint = devOtp
+                ? `<div class="detail__promo" style="margin:0">Mã OTP (môi trường Development): <b>${escapeHtml(devOtp)}</b></div>`
+                : '';
+
+            UI.render(`
+                <div class="container">
+                    <div class="auth-card">
+                        <h2>Đặt lại mật khẩu</h2>
+                        <p>Nhập mã OTP 6 chữ số đã gửi tới <b>${escapeHtml(targetEmail)}</b> và mật khẩu mới.</p>
+                        <form class="form" id="reset-form" novalidate>
+                            ${devHint}
+                            <label class="field">
+                                <span class="field__label">Mã xác nhận (OTP) *</span>
+                                <input type="text" name="code" required maxlength="6" inputmode="numeric" pattern="\\d{6}" placeholder="123456" autocomplete="one-time-code">
+                            </label>
+                            <label class="field">
+                                <span class="field__label">Mật khẩu mới *</span>
+                                <input type="password" name="newPassword" required maxlength="72" placeholder="••••••••" autocomplete="new-password">
+                                <span class="field__hint">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số.</span>
+                            </label>
+                            <label class="field">
+                                <span class="field__label">Nhập lại mật khẩu mới *</span>
+                                <input type="password" name="confirmPassword" required maxlength="72" placeholder="••••••••" autocomplete="new-password">
+                            </label>
+                            <div class="form__error" id="reset-error" hidden></div>
+                            <button class="btn btn--primary btn--block" type="submit">Đặt lại mật khẩu</button>
+                            <p class="form__hint">
+                                <a href="#/quen-mat-khau" id="btn-resend-otp">Gửi lại mã khác</a> ·
+                                <a href="#/dang-nhap">Đăng nhập</a>
+                            </p>
+                        </form>
+                    </div>
+                </div>`);
+
+            const form = document.getElementById('reset-form');
+            addPasswordToggles(form);
+
+            document.getElementById('btn-resend-otp').addEventListener('click', event => {
+                event.preventDefault();
+                renderStep1();
+            });
+
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                const errorBox = document.getElementById('reset-error');
+                errorBox.hidden = true;
+
+                const code = form.code.value.trim();
+                const newPassword = form.newPassword.value;
+                const confirmPassword = form.confirmPassword.value;
+
+                if (!/^\d{6}$/.test(code)) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = 'Mã xác nhận phải gồm đúng 6 chữ số.';
+                    return;
+                }
+                if (newPassword.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(newPassword)) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.';
+                    return;
+                }
+                if (newPassword !== confirmPassword) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = 'Mật khẩu nhập lại không khớp.';
+                    return;
+                }
+
+                const button = form.querySelector('button[type="submit"]');
+                button.disabled = true;
+                try {
+                    await Api.auth.resetPassword(targetEmail, code, newPassword);
+                    UI.toast('Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.', 'success');
+                    window.location.hash = '#/dang-nhap';
+                } catch (error) {
+                    errorBox.hidden = false;
+                    errorBox.textContent = formatAuthError(error);
+                    button.disabled = false;
+                }
+            });
+        };
+
+        renderStep1();
     }
 
     /** Gộp thông báo lỗi tổng và lỗi từng trường (nếu server trả fieldErrors). */
@@ -2040,6 +2180,7 @@ const Pages = (() => {
         account,
         login,
         register,
+        forgotPassword,
         comparePage,
         policyPage,
         orderLookup,

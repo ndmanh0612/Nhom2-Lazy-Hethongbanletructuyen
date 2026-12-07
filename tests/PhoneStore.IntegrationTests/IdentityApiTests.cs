@@ -332,6 +332,60 @@ public class IdentityApiTests : IAsyncLifetime
         payload.GetProperty("data").GetArrayLength().Should().Be(0);
     }
 
+    [Fact]
+    public async Task Forgot_and_reset_password_with_otp_updates_password_and_allows_new_login()
+    {
+        var email = NewEmail();
+        await RegisterAndGetUserIdAsync(email);
+
+        var forgotRes = await _client.PostAsJsonAsync(
+            "/api/v1/auth/forgot-password",
+            new { email },
+            Json);
+        forgotRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var forgotPayload = await forgotRes.Content.ReadFromJsonAsync<JsonElement>(Json);
+        var otp = forgotPayload.GetProperty("data").GetProperty("devOtp").GetString();
+        otp.Should().MatchRegex(@"^\d{6}$");
+
+        const string newPassword = "NewPass@456";
+        var resetRes = await _client.PostAsJsonAsync(
+            "/api/v1/auth/reset-password",
+            new { email, code = otp, newPassword },
+            Json);
+        resetRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var oldLogin = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new { email, password = "Pass@123" },
+            Json);
+        oldLogin.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var newLogin = await _client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new { email, password = newPassword },
+            Json);
+        newLogin.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Reset_password_with_wrong_otp_returns_validation_error()
+    {
+        var email = NewEmail();
+        await RegisterAndGetUserIdAsync(email);
+
+        await _client.PostAsJsonAsync("/api/v1/auth/forgot-password", new { email }, Json);
+
+        var resetRes = await _client.PostAsJsonAsync(
+            "/api/v1/auth/reset-password",
+            new { email, code = "000000", newPassword = "NewPass@456" },
+            Json);
+
+        // Chú ý: nếu devOtp ngẫu nhiên trùng 000000 xác suất 1/10^6 thì bỏ qua không sao,
+        // nhưng dùng mã khác chắc chắn hoặc kiểm tra BadRequest.
+        resetRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private static string NewEmail() =>
         $"user{Interlocked.Increment(ref _emailCounter)}.{Guid.NewGuid():N}@example.com";
 
