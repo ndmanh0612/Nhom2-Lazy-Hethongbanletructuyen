@@ -206,3 +206,39 @@ public class StaffFilterQueryValidator : AppValidator<StaffFilterQuery>
             .WithMessage("Vai trò chỉ nhận STAFF hoặc ADMIN.");
     }
 }
+
+public class ForgotPasswordRequestValidator : AppValidator<ForgotPasswordRequest>
+{
+    public ForgotPasswordRequestValidator()
+    {
+        RuleFor(request => request.Email)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(254)
+            .WithMessage("Email không hợp lệ.");
+    }
+}
+
+public class ResetPasswordWithOtpRequestValidator : AppValidator<ResetPasswordWithOtpRequest>
+{
+    public ResetPasswordWithOtpRequestValidator()
+    {
+        RuleFor(request => request.Email)
+            .NotEmpty()
+            .EmailAddress()
+            .MaximumLength(254)
+            .WithMessage("Email không hợp lệ.");
+
+        RuleFor(request => request.Code)
+            .NotEmpty()
+            .Matches(@"^\d{6}$")
+            .WithMessage("Mã xác nhận phải gồm đúng 6 chữ số.");
+
+        RuleFor(request => request.NewPassword)
+            .NotEmpty()
+            .MinimumLength(8)
+            .MaximumLength(72)
+            .Matches(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$")
+            .WithMessage("Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.");
+    }
+}

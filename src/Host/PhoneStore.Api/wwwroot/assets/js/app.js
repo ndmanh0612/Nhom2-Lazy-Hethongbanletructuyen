@@ -10,7 +10,7 @@ const App = (() => {
     const hydratingCompareIds = new Set();
     // Trang người dùng đang xem trước khi vào đăng nhập/đăng ký → đăng nhập xong quay lại đúng chỗ.
     let returnTo = '#/';
-    const AUTH_PATHS = ['/dang-nhap', '/dang-ky'];
+    const AUTH_PATHS = ['/dang-nhap', '/dang-ky', '/quen-mat-khau'];
 
     function normalizeCompareIds(raw) {
         const list = Array.isArray(raw)
@@ -88,6 +88,7 @@ const App = (() => {
         { pattern: '/tai-khoan', handler: Pages.account },
         { pattern: '/dang-nhap', handler: Pages.login },
         { pattern: '/dang-ky', handler: Pages.register },
+        { pattern: '/quen-mat-khau', handler: Pages.forgotPassword },
         { pattern: '/flash-sale', handler: Pages.flashSalePage },
         { pattern: '/so-sanh', handler: Pages.comparePage },
         { pattern: '/chinh-sach/:id', handler: Pages.policyPage },
