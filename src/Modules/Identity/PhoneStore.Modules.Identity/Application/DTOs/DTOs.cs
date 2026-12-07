@@ -100,3 +100,12 @@ public record LockAccountRequest(bool IsLocked, string? Reason);
 
 /// <summary>FR-15: Đặt lại mật khẩu cho tài khoản.</summary>
 public record ResetPasswordRequest(string NewPassword);
+
+/// <summary>Yêu cầu gửi mã OTP đặt lại mật khẩu.</summary>
+public record ForgotPasswordRequest(string Email);
+
+/// <summary>Kết quả yêu cầu quên mật khẩu (DevOtp chỉ có giá trị trong môi trường Development).</summary>
+public record ForgotPasswordResponseDto(string Message, string? DevOtp = null);
+
+/// <summary>Xác nhận OTP và đặt lại mật khẩu mới.</summary>
+public record ResetPasswordWithOtpRequest(string Email, string Code, string NewPassword);

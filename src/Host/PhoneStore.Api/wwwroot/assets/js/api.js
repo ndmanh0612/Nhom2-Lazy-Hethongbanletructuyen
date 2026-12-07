@@ -182,6 +182,14 @@ const Api = (() => {
             return data;
         },
 
+        async forgotPassword(email) {
+            return request('/auth/forgot-password', { method: 'POST', body: { email } });
+        },
+
+        async resetPassword(email, code, newPassword) {
+            return request('/auth/reset-password', { method: 'POST', body: { email, code, newPassword } });
+        },
+
         async logout() {
             try {
                 await request('/auth/logout', { method: 'POST' });

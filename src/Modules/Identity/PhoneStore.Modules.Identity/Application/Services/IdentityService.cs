@@ -1,4 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
@@ -30,6 +34,10 @@ public interface IIdentityService
     Task<Result<UserProfileDto>> ChangeRoleAsync(long userId, ChangeRoleRequest request, long actorId, CancellationToken cancellationToken = default);
     Task<Result<UserProfileDto>> LockAccountAsync(long userId, LockAccountRequest request, long actorId, CancellationToken cancellationToken = default);
     Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, CancellationToken cancellationToken = default);
+
+    // Quên mật khẩu (OTP)
+    Task<Result<ForgotPasswordResponseDto>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
+    Task<Result> ResetPasswordWithOtpAsync(ResetPasswordWithOtpRequest request, CancellationToken cancellationToken = default);
 }
 
 public class IdentityService : IIdentityService
@@ -38,17 +46,23 @@ public class IdentityService : IIdentityService
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITokenService _tokenService;
     private readonly IRefreshTokenStore _refreshTokenStore;
+    private readonly ILogger<IdentityService>? _logger;
+    private readonly IHostEnvironment? _environment;
 
     public IdentityService(
         IdentityDbContext dbContext,
         IPasswordHasher passwordHasher,
         ITokenService tokenService,
-        IRefreshTokenStore refreshTokenStore)
+        IRefreshTokenStore refreshTokenStore,
+        ILogger<IdentityService>? logger = null,
+        IHostEnvironment? environment = null)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
         _tokenService = tokenService;
         _refreshTokenStore = refreshTokenStore;
+        _logger = logger;
+        _environment = environment;
     }
 
     // -----------------------------------------------------------------------
@@ -452,6 +466,96 @@ public class IdentityService : IIdentityService
 
         await transaction.CommitAsync(cancellationToken);
         return Result.Success();
+    }
+
+    public async Task<Result<ForgotPasswordResponseDto>> ForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        const string genericMessage = "Nếu email tồn tại trong hệ thống, mã xác nhận đặt lại mật khẩu đã được tạo (hiệu lực 10 phút).";
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
+
+        if (user is null || !user.IsActive)
+        {
+            return Result.Success(new ForgotPasswordResponseDto(genericMessage));
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var activeTokens = await _dbContext.PasswordResetTokens
+            .Where(t => t.UserId == user.Id && t.UsedAt == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var existing in activeTokens)
+        {
+            existing.MarkUsed(now);
+        }
+
+        var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var codeHash = ComputeSha256Hex(otp);
+
+        _dbContext.PasswordResetTokens.Add(PasswordResetToken.Create(user.Id, codeHash, now.AddMinutes(10)));
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        _logger?.LogInformation("Password reset OTP generated for {Email}: {Otp}", normalizedEmail, otp);
+
+        var devOtp = _environment?.IsDevelopment() == true ? otp : null;
+        return Result.Success(new ForgotPasswordResponseDto(genericMessage, devOtp));
+    }
+
+    public async Task<Result> ResetPasswordWithOtpAsync(
+        ResetPasswordWithOtpRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var now = DateTimeOffset.UtcNow;
+
+        var user = await _dbContext.Users
+            .FromSqlInterpolated($"SELECT * FROM identity.users WHERE \"Email\" = {normalizedEmail} FOR UPDATE")
+            .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
+
+        if (user is null || !user.IsActive)
+        {
+            throw new ValidationException("code", "Mã xác nhận không hợp lệ hoặc đã hết hạn.");
+        }
+
+        var token = await _dbContext.PasswordResetTokens
+            .Where(t => t.UserId == user.Id && t.UsedAt == null)
+            .OrderByDescending(t => t.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (token is null || !token.IsUsable(now))
+        {
+            throw new ValidationException("code", "Mã xác nhận không hợp lệ hoặc đã hết hạn.");
+        }
+
+        var inputHashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(request.Code.Trim()));
+        var storedHashBytes = Convert.FromHexString(token.CodeHash);
+
+        if (!CryptographicOperations.FixedTimeEquals(inputHashBytes, storedHashBytes))
+        {
+            token.RegisterFailure(now);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            throw new ValidationException("code", "Mã xác nhận không chính xác.");
+        }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        token.MarkUsed(now);
+        user.UpdatePassword(_passwordHasher.HashPassword(request.NewPassword));
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await RevokeAllSessionsAsync(user.Id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Result.Success();
+    }
+
+    private static string ComputeSha256Hex(string input)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(bytes);
     }
 
     // -----------------------------------------------------------------------

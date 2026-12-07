@@ -109,6 +109,28 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Yêu cầu gửi mã OTP đặt lại mật khẩu qua email.
+    /// </summary>
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _identityService.ForgotPasswordAsync(request, cancellationToken);
+        return Ok(ApiResponse<ForgotPasswordResponseDto>.Ok(result.Value, result.Value.Message));
+    }
+
+    /// <summary>
+    /// Xác nhận OTP và đặt lại mật khẩu mới.
+    /// </summary>
+    [HttpPost("reset-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordWithOtpRequest request, CancellationToken cancellationToken)
+    {
+        await _identityService.ResetPasswordWithOtpAsync(request, cancellationToken);
+        return Ok(ApiResponse.Ok("Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại."));
+    }
+
+    /// <summary>
     /// Đặt refresh token vào cookie HttpOnly và phát cookie CSRF token.
     /// </summary>
     private void AppendAuthCookies(AuthResponseDto dto)
