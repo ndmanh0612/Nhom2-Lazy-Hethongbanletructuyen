@@ -11,7 +11,7 @@ namespace PhoneStore.Api.Seeding;
 /// </summary>
 internal static class GuestAccountSeeder
 {
-    public const string Email = "guest@phonestore.vn";
+    public const string Email = User.SharedGuestEmail;
     public const string Password = "Guest@123";
 
     public static async Task EnsureAsync(IServiceProvider services, CancellationToken ct = default)

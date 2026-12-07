@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using PhoneStore.Modules.Identity.Infrastructure.Services;
 
 namespace PhoneStore.IntegrationTests;
 
@@ -88,6 +89,7 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         builder.UseEnvironment("Development");
         builder.ConfigureServices(services =>
         {
+            services.PostConfigure<IdentityRateLimitOptions>(options => options.PermitLimit = 10000);
             services.Configure<PhoneStore.Modules.Order.Application.Payments.BankTransferOptions>(options =>
             {
                 options.Enabled = true;

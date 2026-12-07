@@ -1,5 +1,9 @@
 # 📱 PhoneStore Backend - Modular Monolith
 
+> Bổ sung FR-03/FR-15: [Tài khoản và Quản trị](docs/auth/ACCOUNT-ADMIN-COMPLETION.md),
+> [kết quả kiểm chứng](docs/auth/ACCOUNT-ADMIN-VALIDATION.md).
+> Bổ sung tiếp: [OTP email/SMS, khách hàng và audit database](docs/auth/RECOVERY-CUSTOMERS-AUDIT.md).
+
 > **Đề tài**: Phân tích và thiết kế hệ thống bán điện thoại và phụ kiện (Tham khảo CellphoneS)  
 > **Môn học**: Đồ Án Phát Triển Ứng Dụng Phía Máy Chủ Nâng Cao (Mã HP: 608819)  
 > **Trường**: Đại học Xây Dựng Hà Nội (HUCE) - Khoa Công Nghệ Thông Tin  
@@ -188,7 +192,7 @@ CORS có credentials chỉ cho phép `Cors:AllowedOrigins` được cấu hình;
 không mở cho origin ngoài API. Hướng dẫn cài đặt, cookie/CSRF, thay đổi client và
 kịch bản demo: [FR-01 / FR-02](docs/auth/FR-01-FR-02.md).
 
-### 7. Tình trạng test hiện tại
+### 7. Kết quả kiểm thử ngày 28/10/2026
 
 | Project | Số test | Loại |
 |---|---:|---|
@@ -222,8 +226,11 @@ Bộ integration test gồm các file chính:
 # Build trước
 dotnet build PhoneStore.slnx
 
-# Toàn bộ test (khoảng 40s, vì integration test cần PostgreSQL thật)
+# Toàn bộ test .NET (integration test cần PostgreSQL thật)
 dotnet test PhoneStore.slnx
+
+# Test storefront (Node.js 22)
+node --test tests/frontend/identity-api.test.cjs tests/frontend/recovery-ui.test.cjs
 
 # Từng bộ riêng
 dotnet test tests/PhoneStore.UnitTests/PhoneStore.UnitTests.csproj

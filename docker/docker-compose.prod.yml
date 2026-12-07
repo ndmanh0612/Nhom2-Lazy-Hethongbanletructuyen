@@ -65,6 +65,15 @@ services:
       Payments__SePay__MerchantSecretKey: ${SEPAY_MERCHANT_SECRET_KEY:-}
       Payments__SePay__IpnSecretKey: ${SEPAY_IPN_SECRET_KEY:-}
       Payments__SePay__PublicOrigin: ${PUBLIC_ORIGIN:-https://phonestore.lazi.id.vn}
+      Recovery__HashKey: ${Recovery__HashKey:-}
+      Recovery__Smtp__Host: ${Recovery__Smtp__Host:-}
+      Recovery__Smtp__Port: ${Recovery__Smtp__Port:-587}
+      Recovery__Smtp__From: ${Recovery__Smtp__From:-}
+      Recovery__Smtp__Username: ${Recovery__Smtp__Username:-}
+      Recovery__Smtp__Password: ${Recovery__Smtp__Password:-}
+      Recovery__Sms__AccountSid: ${Recovery__Sms__AccountSid:-}
+      Recovery__Sms__AuthToken: ${Recovery__Sms__AuthToken:-}
+      Recovery__Sms__From: ${Recovery__Sms__From:-}
       Database__AutoMigrate: "true"
       Database__AutoSeed: "true"
       Database__AutoSeedSample: "true"

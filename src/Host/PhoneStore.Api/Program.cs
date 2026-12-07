@@ -175,7 +175,10 @@ app.UseMiddleware<AppExceptionMiddleware>();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api/v1/auth")
-        || context.Request.Path.StartsWithSegments("/api/v1/me"))
+        || context.Request.Path.StartsWithSegments("/api/v1/me")
+        || context.Request.Path.StartsWithSegments("/api/v1/admin/staff")
+        || context.Request.Path.StartsWithSegments("/api/v1/admin/customers")
+        || context.Request.Path.StartsWithSegments("/api/v1/admin/audit"))
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers.Pragma = "no-cache";
@@ -187,6 +190,7 @@ app.UseCors("AllowApp");
 // Exception middleware bao cả xác thực vì việc kiểm tra phiên có truy vấn DB.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // N2LHTBLTT-38: Bảo vệ CSRF cho các endpoint dùng cookie để xác thực.
 app.UseMiddleware<CsrfProtectionMiddleware>();

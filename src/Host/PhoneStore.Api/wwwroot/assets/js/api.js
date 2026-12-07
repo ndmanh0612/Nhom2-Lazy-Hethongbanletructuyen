@@ -12,6 +12,8 @@ const Api = (() => {
     const USER_KEY = 'phonestore.user';
 
     let accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) || null;
+    let refreshPromise = null;
+    let sessionRevision = 0;
 
     /* ---------------- Token / user state ---------------- */
 
@@ -20,6 +22,11 @@ const Api = (() => {
     }
 
     function setSession(token, user) {
+        sessionRevision += 1;
+        writeSession(token, user);
+    }
+
+    function writeSession(token, user) {
         accessToken = token || null;
         if (token) {
             sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
@@ -58,50 +65,38 @@ const Api = (() => {
         return match ? decodeURIComponent(match.split('=')[1]) : null;
     }
 
-    async function request(path, options = {}) {
+    async function request(path, options = {}, mayRetry = true) {
         const method = (options.method || 'GET').toUpperCase();
         const headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
-
-        if (options.body !== undefined && typeof options.body !== 'string') {
+        const requestToken = accessToken;
+        const requestRevision = sessionRevision;
+        let body = options.body;
+        if (body !== undefined && typeof body !== 'string' && !(body instanceof FormData)) {
             headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify(options.body);
+            body = JSON.stringify(body);
         }
-
-        if (accessToken) {
-            headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-
-        // Endpoint dùng cookie (refresh / logout) cần CSRF token khớp cookie.
+        if (requestToken) headers['Authorization'] = `Bearer ${requestToken}`;
         if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
             const csrfToken = readCsrfToken();
-            if (csrfToken) {
-                headers['X-CSRF-TOKEN'] = csrfToken;
-            }
+            if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
         }
-
-        const response = await fetch(`${BASE}${path}`, Object.assign({}, options, { method, headers }));
-
-        // 401 ở chính các endpoint xác thực (đăng nhập/đăng ký/làm mới) là lỗi nghiệp vụ
-        // (sai mật khẩu...) chứ không phải hết phiên: giữ nguyên thông báo của server.
-        const isAuthEndpoint = /^\/auth\/(login|register|refresh)/.test(path);
-
-        if (response.status === 401 && !isAuthEndpoint) {
-            const refreshed = await tryRefreshToken();
-            if (refreshed) {
-                return request(path, options);
-            }
-            setSession(null, null);
-            throw new ApiError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'UNAUTHORIZED', 401);
-        }
-
+        const response = await fetch(`${BASE}${path}`, { ...options, body, method, headers });
         const text = await response.text();
         const payload = text ? safeParse(text) : null;
 
-        if (!response.ok) {
-            const message = payload?.message || `Yêu cầu thất bại (HTTP ${response.status}).`;
-            throw new ApiError(message, payload?.code || 'HTTP_ERROR', response.status, payload?.fieldErrors);
+        // Credentials errors must retain the backend error. Protected requests retry once.
+        if (response.status === 401 && requestRevision === sessionRevision && !path.startsWith('/auth/')) {
+            if (mayRetry && requestToken) {
+                const renewed = accessToken && accessToken !== requestToken
+                    ? true : await tryRefreshToken();
+                if (renewed && requestRevision === sessionRevision) return request(path, options, false);
+            }
+            if (requestRevision === sessionRevision && accessToken === requestToken) setSession(null, null);
         }
-
+        if (!response.ok) {
+            throw new ApiError(payload?.message || `Yêu cầu thất bại (HTTP ${response.status}).`,
+                payload?.code || 'HTTP_ERROR', response.status, payload?.fieldErrors);
+        }
         return payload?.data !== undefined ? payload.data : payload;
     }
 
@@ -113,37 +108,31 @@ const Api = (() => {
         }
     }
 
-    // Nhiều request song song cùng gặp 401 chỉ được làm mới token MỘT lần: refresh token được xoay vòng
-    // (dùng một lần), nên lần gọi thứ hai sẽ thất bại và làm mất phiên dù lần đầu đã thành công.
-    let refreshInFlight = null;
-
-    function tryRefreshToken() {
-        if (!refreshInFlight) {
-            refreshInFlight = doRefreshToken().finally(() => { refreshInFlight = null; });
-        }
-        return refreshInFlight;
-    }
-
-    async function doRefreshToken() {
-        try {
-            const csrfToken = readCsrfToken();
-            const response = await fetch(`${BASE}/auth/refresh`, {
-                method: 'POST',
-                headers: csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}
-            });
-            if (!response.ok) {
+    async function tryRefreshToken() {
+        if (refreshPromise) return refreshPromise;
+        const previousRevision = sessionRevision;
+        refreshPromise = (async () => {
+            try {
+                const csrfToken = readCsrfToken();
+                const response = await fetch(`${BASE}/auth/refresh`, {
+                    method: 'POST',
+                    headers: csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}
+                });
+                if (!response.ok) return false;
+                const payload = await response.json();
+                const data = payload?.data;
+                // A logout or another login while refreshing must win.
+                if (!data?.accessToken || sessionRevision !== previousRevision) return false;
+                writeSession(data.accessToken, {
+                    id: data.userId, email: data.email, fullName: data.fullName, role: data.role
+                });
+                return true;
+            } catch {
                 return false;
             }
-            const payload = await response.json();
-            const token = payload?.data?.accessToken;
-            if (!token) {
-                return false;
-            }
-            setSession(token, getUser());
-            return true;
-        } catch {
-            return false;
-        }
+        })();
+        try { return await refreshPromise; }
+        finally { refreshPromise = null; }
     }
 
     /**
@@ -153,7 +142,7 @@ const Api = (() => {
     async function restoreSession() {
         if (accessToken || !getUser()) return Boolean(accessToken);
         const ok = await tryRefreshToken();
-        if (!ok) setSession(null, null);
+        if (!ok && !accessToken) setSession(null, null);
         return ok;
     }
 
@@ -195,15 +184,27 @@ const Api = (() => {
         },
 
         async updateProfile(payload) {
-            return request('/me', { method: 'PATCH', body: payload });
+            const profile = await request('/me', { method: 'PATCH', body: payload });
+            setSession(accessToken, { ...getUser(), ...profile });
+            return profile;
         },
 
         async changePassword(currentPassword, newPassword) {
-            return request('/me/change-password', { method: 'POST', body: { currentPassword, newPassword } });
+            const result = await request('/me/change-password', { method: 'POST', body: { currentPassword, newPassword } });
+            setSession(null, null);
+            return result;
         },
 
         async addresses() {
             return request('/me/addresses');
+        },
+
+        async updateAddress(id, payload) {
+            return request(`/me/addresses/${id}`, { method: 'PUT', body: payload });
+        },
+
+        async deleteAddress(id) {
+            return request(`/me/addresses/${id}`, { method: 'DELETE' });
         },
 
         async addAddress(payload) {
@@ -322,6 +323,26 @@ const Api = (() => {
         async staff(query = {}) {
             const params = new URLSearchParams(query);
             return request(`/admin/staff?${params.toString()}`);
+        },
+
+        async createStaff(payload) {
+            return request('/admin/staff', { method: 'POST', body: payload });
+        },
+
+        async changeRole(id, role) {
+            return request(`/admin/staff/${id}/role`, { method: 'PATCH', body: { role } });
+        },
+
+        async lockAccount(id, isLocked, reason) {
+            return request(`/admin/staff/${id}/lock`, { method: 'PATCH', body: { isLocked, reason } });
+        },
+
+        async resetPassword(id, newPassword) {
+            return request(`/admin/staff/${id}/reset-password`, { method: 'POST', body: { newPassword } });
+        },
+
+        async dashboard(query = {}) {
+            return request(`/admin/reports/dashboard?${new URLSearchParams(query)}`);
         },
 
         async confirmOrder(orderId, note) {

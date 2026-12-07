@@ -5,12 +5,15 @@ namespace PhoneStore.Modules.Identity.Domain.Entities;
 
 public class User : AggregateRoot<long>
 {
+    public const string SharedGuestEmail = "guest@phonestore.vn";
+
     public string Email { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
     public string FullName { get; private set; } = string.Empty;
     public string? Phone { get; private set; }
     public UserRole Role { get; private set; } = UserRole.CUSTOMER;
     public bool IsActive { get; private set; } = true;
+    public string? VerifiedPhone { get; private set; }
 
     private readonly List<Address> _addresses = [];
     public IReadOnlyCollection<Address> Addresses => _addresses.AsReadOnly();
@@ -60,7 +63,7 @@ public class User : AggregateRoot<long>
         UserRole role,
         string? phone = null)
     {
-        if (role == UserRole.CUSTOMER)
+        if (role is not (UserRole.STAFF or UserRole.ADMIN))
         {
             throw new ValidationException(
                 "role",
@@ -93,14 +96,29 @@ public class User : AggregateRoot<long>
 
     public void UpdateProfile(string fullName, string? phone)
     {
+        var normalizedPhone = NormalizePhone(phone);
+        if (!string.Equals(NormalizePhone(Phone), normalizedPhone, StringComparison.Ordinal)) VerifiedPhone = null;
         FullName = fullName.Trim();
-        Phone = NormalizePhone(phone);
+        Phone = normalizedPhone;
         Touch();
     }
 
     public void UpdatePassword(string newPasswordHash)
     {
         PasswordHash = newPasswordHash;
+        Touch();
+    }
+
+    public string? GetVerifiedPhone()
+    {
+        return VerifiedPhone is { } verified && NormalizePhone(Phone) == NormalizePhone(verified)
+            ? verified
+            : null;
+    }
+
+    public void VerifyPhone(string normalizedPhone)
+    {
+        VerifiedPhone = normalizedPhone;
         Touch();
     }
 
@@ -116,7 +134,7 @@ public class User : AggregateRoot<long>
     /// </summary>
     public void ChangeRole(UserRole newRole)
     {
-        if (newRole == UserRole.CUSTOMER)
+        if (Role == UserRole.CUSTOMER || newRole is not (UserRole.STAFF or UserRole.ADMIN))
         {
             throw new ValidationException(
                 "role",
