@@ -42,6 +42,42 @@ public class CheckoutFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Selected_checkout_keeps_unpurchased_products_and_rejects_stale_retry()
+    {
+        using var admin = await AuthTestHelper.CreateAuthenticatedAdminAsync(_factory);
+        var categoryId = (await ApiTestHelper.GetDataAsync(admin, "/api/v1/categories"))[0].GetProperty("id").GetInt64();
+        var brandId = (await ApiTestHelper.GetDataAsync(admin, "/api/v1/brands"))[0].GetProperty("id").GetInt64();
+        var suffix = Guid.NewGuid().ToString("N");
+        var create = await admin.PostAsJsonAsync("/api/v1/admin/products", new {
+            categoryId, brandId, name = $"Selected checkout {suffix}", description = "Test", specificationsJson = "{}",
+            variants = new[] {
+                new { sku = $"SELECT-BLACK-{suffix}", color = "Đen", capacity = "128GB", price = 9000000, stockQuantity = 500 },
+                new { sku = $"SELECT-WHITE-{suffix}", color = "Trắng", capacity = "256GB", price = 11000000, stockQuantity = 500 }
+            }
+        }, Json);
+        create.StatusCode.Should().Be(HttpStatusCode.Created);
+        var product = await create.Content.ReadFromJsonAsync<JsonElement>(Json);
+        var variants = product.GetProperty("data").GetProperty("variants");
+        variants.GetArrayLength().Should().BeGreaterThan(1);
+        var first = variants[0].GetProperty("id").GetInt64();
+        var second = variants[1].GetProperty("id").GetInt64();
+        (await _client.PostAsJsonAsync("/api/v1/cart/items", new { productVariantId = first, quantity = 1 }, Json)).EnsureSuccessStatusCode();
+        (await _client.PostAsJsonAsync("/api/v1/cart/items", new { productVariantId = second, quantity = 1 }, Json)).EnsureSuccessStatusCode();
+        var cart = (await _client.GetFromJsonAsync<JsonElement>("/api/v1/cart", Json)).GetProperty("data");
+        var selectedId = cart.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("productVariantId").GetInt64() == first).GetProperty("id").GetInt64();
+        var body = new { receiverName = "Nguyễn Văn A", receiverPhone = "0912345678", shippingAddress = "123 Hà Nội", paymentMethod = "COD", cartItemIds = new[] { selectedId } };
+        var response = await _client.PostAsJsonAsync("/api/v1/orders/checkout", body, Json);
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var order = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("data");
+        order.GetProperty("items").GetArrayLength().Should().Be(1);
+        order.GetProperty("items")[0].GetProperty("productVariantId").GetInt64().Should().Be(first);
+        var remaining = (await _client.GetFromJsonAsync<JsonElement>("/api/v1/cart", Json)).GetProperty("data");
+        remaining.GetProperty("items").GetArrayLength().Should().Be(1);
+        remaining.GetProperty("items")[0].GetProperty("productVariantId").GetInt64().Should().Be(second);
+        (await _client.PostAsJsonAsync("/api/v1/orders/checkout", body, Json)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Health_endpoint_returns_healthy()
     {
         var response = await _client.GetAsync("/health");

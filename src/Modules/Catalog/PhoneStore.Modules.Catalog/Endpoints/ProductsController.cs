@@ -69,7 +69,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Tạo sản phẩm mới kèm các phiên bản (SKU) ban đầu.
     /// </summary>
     [HttpPost("/api/v1/admin/products")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> CreateProduct([FromBody] CreateProductRequest request, CancellationToken cancellationToken)
     {
         var result = await _catalogService.CreateProductAsync(request, cancellationToken);
@@ -80,7 +80,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Cập nhật thông tin sản phẩm (danh mục, thương hiệu, tên, mô tả, thông số).
     /// </summary>
     [HttpPut("/api/v1/admin/products/{productId:long}")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> UpdateProduct(
         long productId,
         [FromBody] UpdateProductRequest request,
@@ -94,7 +94,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Xoá sản phẩm (ản nếu đã phát sinh dữ liệu liên quan).
     /// </summary>
     [HttpDelete("/api/v1/admin/products/{productId:long}")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> DeleteProduct(long productId, CancellationToken cancellationToken)
     {
         await _catalogService.DeleteProductAsync(productId, cancellationToken);
@@ -105,7 +105,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Danh sách phiên bản (SKU), có lọc theo SKU / sản phẩm / trạng thái.
     /// </summary>
     [HttpGet("/api/v1/admin/products/variants")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> GetVariants([FromQuery] VariantFilterQuery query, CancellationToken cancellationToken)
     {
         var result = await _catalogService.GetVariantsAsync(query, cancellationToken);
@@ -116,7 +116,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Tạo một phiên bản (SKU) mới cho sản phẩm.
     /// </summary>
     [HttpPost("/api/v1/admin/products/{productId:long}/variants")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> CreateVariant(
         long productId,
         [FromBody] CreateVariantRequest request,
@@ -130,7 +130,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Cập nhật phiên bản (SKU) — giá, màu, dung lượng, trạng thái.
     /// </summary>
     [HttpPut("/api/v1/admin/products/variants/{variantId:long}")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> UpdateVariant(
         long variantId,
         [FromBody] UpdateVariantRequest request,
@@ -144,7 +144,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Xoá phiên bản (SKU) — ẩn đi nếu đã phát sinh đơn hàng.
     /// </summary>
     [HttpDelete("/api/v1/admin/products/variants/{variantId:long}")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> DeleteVariant(long variantId, CancellationToken cancellationToken)
     {
         await _catalogService.DeleteVariantAsync(variantId, cancellationToken);
@@ -155,7 +155,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Thêm ảnh sản phẩm.
     /// </summary>
     [HttpPost("/api/v1/admin/products/{productId:long}/images")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> AddImage(
         long productId,
         [FromBody] CreateProductImageRequest request,
@@ -169,7 +169,7 @@ public class ProductsController : ControllerBase
     /// FR-13: Xoá ảnh sản phẩm.
     /// </summary>
     [HttpDelete("/api/v1/admin/products/images/{imageId:long}")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     public async Task<IActionResult> DeleteImage(long imageId, CancellationToken cancellationToken)
     {
         await _catalogService.DeleteProductImageAsync(imageId, cancellationToken);
@@ -186,7 +186,7 @@ public class ProductsController : ControllerBase
     /// Chỉ chấp nhận .jpg, .jpeg, .png, .webp. Dung lượng tối đa 5MB.
     /// </summary>
     [HttpPost("/api/v1/admin/products/{productId:long}/images/upload")]
-    [Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+    [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
     [RequestSizeLimit(6 * 1024 * 1024)] // 6MB buffer cho multipart overhead
     public async Task<IActionResult> UploadImage(
         long productId,

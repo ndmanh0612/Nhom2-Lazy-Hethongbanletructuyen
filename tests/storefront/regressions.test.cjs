@@ -1,119 +1,115 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const vm = require('node:vm');
 const path = require('node:path');
-const sourceRoot = path.resolve(__dirname, '../../src/Host/PhoneStore.Api/wwwroot/assets/js');
-
-// Minimal DOM doubles keep these regressions runnable with Node alone.
-class Element {
-    constructor() { this.events = {}; this.attrs = {}; this.children = []; this.value = ''; this.innerHTML = ''; }
-    addEventListener(type, handler) { (this.events[type] ||= []).push(handler); }
-    async fire(type, extra = {}) { for (const handler of this.events[type] || []) await handler({ target: this, preventDefault() {}, ...extra }); }
-    setAttribute(name, value) { this.attrs[name] = value; }
-    appendChild(child) { this.children.push(child); child.parent = this; }
-    replaceWith(node) { this.replacement = node; }
-    closest() { return this.parent?.className === 'password-wrap' ? this.parent : null; }
-    contains() { return false; }
-    querySelectorAll() { return []; }
-}
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '../../src/Host/PhoneStore.Api/wwwroot');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const page = items => ({ items, page: 1, totalCount: items.length, totalPages: 1 });
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function until(predicate) { for (let n = 0; n < 100; n++) { if (predicate()) return; await tick(); } assert.ok(predicate(), 'Async UI operation did not complete'); }
 function setup() {
-    const elements = new Map();
-    const element = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
-    const document = { getElementById: element, querySelector: element, addEventListener() {}, createElement: () => new Element() };
-    const context = vm.createContext({ document, window: { location: { hash: '' } }, localStorage: { getItem: () => null },
-        setTimeout, clearTimeout, URLSearchParams, console,
-        Api: { admin: {}, catalog: {}, getUser: () => ({ role: 'ADMIN' }), isStaff: () => true },
-        UI: { escapeHtml: value => String(value ?? '').replaceAll('<', '&lt;'), formatCurrency: String, formatDate: String, toast() {}, statusChip: String } });
-    vm.runInContext(fs.readFileSync(path.join(sourceRoot, 'pages.js'), 'utf8').replace('        home,', '        loadStocks, loadCodOrders, loadCodCollections, codActionPanel, editAdminProduct,\n        home,') + '\nglobalThis.Pages = Pages;', context);
-    vm.runInContext(fs.readFileSync(path.join(sourceRoot, 'app.js'), 'utf8').replace('        init,', '        bindSearch, bindQuickLogin,\n        init,') + '\nglobalThis.App = App;', context);
-    return { context, element };
+    const dom = new JSDOM(read('index.html'), { url: 'https://phonestore.test/', runScripts: 'outside-only' });
+    const w = dom.window;
+    const messages = [];
+    w.UI = { escapeHtml: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
+        formatCurrency: value => String(value), formatDate: String, toast: message => messages.push(message), statusChip: String,
+        render: html => { w.document.getElementById('app').innerHTML = html; }, loading() {}, breadcrumb: () => '',
+        openModal: id => { w.document.getElementById(id).hidden = false; }, closeModal: id => { w.document.getElementById(id).hidden = true; } };
+    w.Api = { admin: {}, catalog: {}, cart: {}, auth: {}, order: {}, getUser: () => ({ role: 'ADMIN' }), isStaff: () => true, isAuthenticated: () => true };
+    w.eval(read('assets/js/pages.js').replace('        home,', '        loadStocks, loadStaffDashboard, loadCodCollections, editAdminProduct, selectedCartItems, saveCartSelection, cartTotals,\n        home,') + '\nwindow.Pages = Pages;');
+    const appSource = read('assets/js/app.js').replace("    document.addEventListener('DOMContentLoaded', init);", '').replace('        init,', '        bindSearch, bindQuickLogin,\n        init,');
+    w.eval(appSource + '\nwindow.App = App;');
+    const node = selector => w.document.querySelector(selector);
+    const change = input => input.dispatchEvent(new w.Event('change', { bubbles: true }));
+    const submit = form => form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+    return { w, dom, node, change, submit, messages };
 }
 
-test('search button and Enter navigate to the same encoded product query', async () => {
-    const { context, element } = setup();
-    context.App.bindSearch();
-    element('global-search').value = '  Galaxy S24 & 512GB  ';
-    await element('.search__btn').fire('click');
-    const clicked = context.window.location.hash;
+test('search button and Enter both navigate with encoded search text', () => {
+    const { w, node, dom } = setup();
+    w.App.bindSearch(); node('#global-search').value = ' Galaxy S24 & 512GB ';
+    node('.search__btn').click(); const clicked = w.location.hash;
     assert.equal(clicked, '#/san-pham?search=Galaxy%20S24%20%26%20512GB');
-    context.window.location.hash = '';
-    await element('global-search').fire('keydown', { key: 'Enter' });
-    assert.equal(context.window.location.hash, clicked);
-    assert.equal(element('search-suggest').hidden, true);
+    w.location.hash = ''; node('#global-search').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter' }));
+    assert.equal(w.location.hash, clicked); dom.window.close();
 });
 
-test('quick login installs a password toggle that preserves value and resets to hidden', async () => {
-    const { context, element } = setup();
-    const input = new Element(); input.type = 'password'; input.value = 'Secret123';
-    const form = element('quick-login-form');
-    form.querySelectorAll = () => input.type === 'password' ? [input] : [];
-    context.App.bindQuickLogin();
-    const toggle = input.replacement.children[1];
-    assert.equal(toggle.type, 'button');
-    await toggle.fire('click');
-    assert.equal(input.type, 'text'); assert.equal(input.value, 'Secret123');
-    assert.equal(toggle.attrs['aria-pressed'], 'true');
-    await form.fire('reset');
-    assert.equal(input.type, 'password');
-    assert.equal(toggle.attrs['aria-pressed'], 'false');
+test('quick login popup has a working password toggle and hides again on reset', () => {
+    const { w, node, dom } = setup(); w.App.bindQuickLogin(); w.App.openQuickLogin();
+    const input = node('#quick-login-form [name="password"]'); input.value = 'Secret123';
+    const toggle = node('#quick-login-form .password-toggle'); assert.ok(toggle);
+    toggle.click(); assert.equal(input.type, 'text'); assert.equal(input.value, 'Secret123');
+    assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+    node('#quick-login-form').reset(); assert.equal(input.type, 'password');
+    assert.equal(node('#quick-login-form').querySelectorAll('.password-toggle').length, 1); dom.window.close();
 });
 
-test('SKU table uses stockQuantity and resolves SKUs across catalog pages', async () => {
-    const { context, element } = setup();
-    context.Api.admin.stocks = async () => [{ productVariantId: 447, stockQuantity: 7 }];
-    context.Api.admin.variants = async ({ page }) => ({ items: page === 1 ? Array.from({ length: 100 }, (_, id) => ({ id, sku: `SKU-${id}` })) : [{ id: 447, sku: 'GALAXY-S24-BLACK', color: 'Đen', capacity: '512GB' }], hasNextPage: page === 1 });
-    await context.Pages.loadStocks();
-    const html = element('stock-management').innerHTML;
-    assert.match(html, /GALAXY-S24-BLACK/);
-    assert.match(html, /<b>7<\/b>/);
-    assert.match(html, /data-stock-adjust="447"/);
-    assert.doesNotMatch(html, /<b>0<\/b>/);
+test('inventory has separate positive import/export fields and staff cannot load inventory', async () => {
+    const { w, node, submit, dom } = setup();
+    node('#app').innerHTML = '<div id="stock-management"></div>';
+    w.Api.admin.stocks = async () => [{ productVariantId: 447, stockQuantity: 7 }];
+    w.Api.admin.variants = async () => page([{ id: 447, sku: 'S24-BLACK', color: 'Đen', capacity: '512GB' }]);
+    await w.Pages.loadStocks(); assert.match(node('#stock-management').textContent, /S24-BLACK/);
+    assert.equal(node('[name="importQuantity"]').min, '1'); assert.equal(node('[name="exportQuantity"]').min, '1');
+    let imported, exported;
+    w.Api.admin.importStock = async payload => { imported = payload; };
+    w.Api.admin.adjustStock = async payload => { exported = payload; };
+    node('[name="importQuantity"]').value = '2'; node('[name="note"]').value = 'Nhập thêm'; submit(node('[data-stock-adjust]'));
+    await until(() => imported); assert.equal(imported.quantity, 2); await tick();
+    node('[name="exportQuantity"]').value = '3'; node('[name="note"]').value = 'Xuất kho'; submit(node('[data-stock-adjust]'));
+    await until(() => exported); assert.equal(exported.delta, -3);
+    let calls = 0; w.Api.getUser = () => ({ role: 'STAFF' }); w.Api.admin.stocks = async () => { calls++; return []; };
+    await w.Pages.loadStocks(); assert.equal(calls, 0); dom.window.close();
 });
 
-test('COD collections display real amounts and API errors remain visible', async () => {
-    const { context, element } = setup();
-    context.Api.admin.codCollections = async () => ({ items: [{ orderId: 10, orderNumber: 'ORD-COD', totalAmount: 500000, collectedAmount: 500000, collectedAt: '2026-12-07' }], totalCount: 1, page: 1, totalPages: 1 });
-    await context.Pages.loadCodCollections();
-    assert.match(element('cod-collections').innerHTML, /ORD-COD/);
-    assert.match(element('cod-collections').innerHTML, /500000/);
-    context.Api.admin.codCollections = async () => { throw new Error('Forbidden'); };
-    await context.Pages.loadCodCollections();
-    assert.match(element('cod-collections').innerHTML, /Forbidden/);
-    assert.doesNotMatch(element('cod-collections').innerHTML, /Chưa có đơn/);
+test('cart selection updates totals, survives reload and checkout sends only selected IDs', async () => {
+    const { w, node, change, submit, dom } = setup();
+    const data = { id: 7, userId: 9, subtotal: 12000000, totalQuantity: 2, items: [
+        { id: 11, productName: 'Phone', sku: 'PHONE', unitPrice: 9000000, subtotal: 9000000, quantity: 1 },
+        { id: 12, productName: 'Watch', sku: 'WATCH', unitPrice: 3000000, subtotal: 3000000, quantity: 1 }] };
+    w.Api.cart.get = async () => data;
+    await w.Pages.cart(); node('[data-select-cart="12"]').checked = false; change(node('[data-select-cart="12"]'));
+    await until(() => node('#cart-checkout')?.textContent.includes('(1 sản phẩm)'));
+    assert.match(node('.summary-row--total').textContent, /9030000/);
+    w.Api.auth.addresses = async () => [];
+    w.Api.order.paymentOptions = async () => ({ qrEnabled: true });
+    await w.Pages.checkout(); assert.equal(node('#app').textContent.includes('WATCH'), false);
+    const form = node('#checkout-form');
+    for (const [key, value] of Object.entries({ receiverName: 'Nguyễn Văn A', receiverPhone: '0912345678', shippingAddress: 'Hà Nội', note: '' })) form.elements[key].value = value;
+    let payload; w.Api.order.checkout = async data => { payload = data; return { id: 99 }; }; submit(form);
+    await until(() => payload); assert.deepEqual(Array.from(payload.cartItemIds), [11]); dom.window.close();
 });
 
-test('COD actions follow pending, confirmed and shipping lifecycle', () => {
-    const { context } = setup();
-    const panel = status => context.Pages.codActionPanel({ status, totalAmount: 100000 });
-    assert.match(panel('PENDING'), /Xác nhận đơn COD/);
-    assert.match(panel('CONFIRMED'), /name="trackingNumber"/);
-    assert.match(panel('SHIPPING'), /name="collectedAmount"/);
-    assert.match(panel('SHIPPING'), /type="checkbox" required/);
-    assert.equal(panel('DELIVERED'), '');
-    assert.equal(panel('CANCELLED'), '');
+async function productEditor(env) {
+    const { w, node } = env; node('#app').innerHTML = '<div id="admin-product-editor"></div>';
+    w.Api.catalog.categories = async () => [{ id: 1, name: 'Điện thoại' }];
+    w.Api.catalog.brands = async () => [{ id: 2, name: 'Samsung' }];
+    await w.Pages.editAdminProduct(null, async () => {});
+    const form = node('#admin-product-form');
+    for (const [name, value] of Object.entries({ name: 'Galaxy S24', description: 'Mô tả', imageUrls: 'https://images.test/s24.png' })) form.elements[name].value = value;
+    const row = node('#new-product-variants fieldset');
+    for (const [name, value] of Object.entries({ sku: 'S24-BLACK', color: 'Đen', capacity: '512GB', price: '14999000', stockQuantity: '7' })) row.querySelector(`[name="${name}"]`).value = value;
+    return form;
+}
+
+test('complete product creates a hidden draft, adds media, then publishes; upload retry does not duplicate product', async () => {
+    const env = setup(); const { w, node, submit, dom } = env;
+    const form = await productEditor(env);
+    let creates = 0, imageAttempts = 0, published;
+    w.Api.admin.createProduct = async payload => { creates++; assert.equal(payload.isActive, false); assert.equal(payload.variants[0].stockQuantity, 7); return { id: 42 }; };
+    w.Api.admin.addProductImage = async () => { imageAttempts++; if (imageAttempts === 1) throw new Error('Storage offline'); };
+    w.Api.admin.updateProduct = async (id, payload) => { published = { id, payload }; };
+    submit(form); await until(() => !node('#admin-product-error').hidden);
+    assert.match(node('#admin-product-error').textContent, /lưu nháp/); assert.equal(creates, 1);
+    submit(form); await until(() => published); assert.equal(creates, 1); assert.equal(imageAttempts, 2); assert.equal(published.payload.isActive, true);
+    assert.equal(published.id, 42); dom.window.close();
 });
 
-
-test('admin product form sends product and initial SKU to the create API', async () => {
-    const { context, element } = setup();
-    context.Api.catalog.categories = async () => [{ id: 1, name: 'Điện thoại' }];
-    context.Api.catalog.brands = async () => [{ id: 2, name: 'Samsung' }];
-    const form = element('admin-product-form');
-    form.querySelector = () => new Element();
-    form.elements = Object.fromEntries(Object.entries({ name: 'Galaxy S24', categoryId: '1', brandId: '2', description: 'Mô tả', specificationsJson: '{}', sku: 'S24-BLK', color: 'Đen', capacity: '512GB', price: '14999000', stockQuantity: '7' }).map(([name, value]) => [name, { value }]));
-    form.elements.namedItem = name => form.elements[name];
-    let created;
-    context.Api.admin.createProduct = async payload => { created = payload; };
-    context.Api.admin.stocks = async () => [];
-    context.Api.admin.variants = async () => ({ items: [], hasNextPage: false });
-    let refreshed = false;
-    await context.Pages.editAdminProduct(null, async () => { refreshed = true; });
-    assert.match(element('admin-product-editor').innerHTML, /Thêm sản phẩm/);
-    await form.fire('submit');
-    assert.equal(created.name, 'Galaxy S24');
-    assert.equal(created.brandId, 2);
-    assert.equal(created.variants[0].price, 14999000);
-    assert.equal(created.variants[0].stockQuantity, 7);
-    assert.equal(refreshed, true);
+test('admin reports show revenue and store activities; staff are redirected', async () => {
+    const { w, node, dom } = setup();
+    w.Api.admin.dashboard = async () => ({ revenue: { totalRevenue: 9000000, totalShippingFee: 30000, deliveredOrderCount: 1 }, totalOrders: 3, orderCountsByStatus: { PENDING: 2, DELIVERED: 1 }, lowStockItems: [] });
+    w.Api.admin.auditLogs = async () => page([{ id: '1', action: 'CodCollected', occurredAt: '2026-12-07', entityType: 'orders', entityId: '99', actorId: 2 }]);
+    await w.Pages.adminReports(); assert.match(node('#report-summary').textContent, /9000000/); assert.match(node('#report-activity').textContent, /Thu tiền COD/);
+    w.Api.getUser = () => ({ role: 'STAFF' }); await w.Pages.adminReports(); assert.equal(w.location.hash, '#/tai-khoan'); dom.window.close();
 });

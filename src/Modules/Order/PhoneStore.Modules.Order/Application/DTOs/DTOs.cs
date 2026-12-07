@@ -79,7 +79,8 @@ public record CheckoutRequest(
     string ReceiverPhone,
     string ShippingAddress,
     string? Note,
-    string PaymentMethod = "COD");
+    string PaymentMethod = "COD",
+    IReadOnlyList<long>? CartItemIds = null);
 
 /// <summary>
 /// FR-09: Lý do hủy đơn. Validation bằng CancelOrderRequestValidator.

@@ -32,7 +32,8 @@ public interface ICartContract
     Task<CartSnapshot?> GetActiveCartAsync(long userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Đánh dấu giỏ hàng đã chuyển thành đơn hàng sau khi checkout thành công.
+    /// Đánh dấu giỏ đã chuyển thành đơn sau khi checkout. Nếu chọn một phần,
+    /// chuyển các dòng chưa mua sang giỏ ACTIVE mới trong cùng transaction.
     /// </summary>
-    Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default);
+    Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default, IReadOnlyList<long>? cartItemIds = null);
 }

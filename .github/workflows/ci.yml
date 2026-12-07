@@ -46,6 +46,18 @@ jobs:
         cache: true
         cache-dependency-path: '**/*.csproj'
 
+    - name: Setup Node.js for storefront tests
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: tests/storefront/package-lock.json
+
+    - name: Run storefront regression tests
+      run: |
+        npm ci --prefix tests/storefront --ignore-scripts
+        npm test --prefix tests/storefront
+
     - name: Restore dependencies
       run: dotnet restore PhoneStore.slnx
 

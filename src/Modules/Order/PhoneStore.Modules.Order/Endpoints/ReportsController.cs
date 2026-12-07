@@ -8,12 +8,12 @@ using PhoneStore.Modules.Order.Application.Services;
 namespace PhoneStore.Modules.Order.Endpoints;
 
 /// <summary>
-/// FR-16 (N2LHTBLTT-32): API thống kê báo cáo cho Quản trị viên (Admin / Staff).
+/// FR-16 (N2LHTBLTT-32): API thống kê báo cáo cho Quản trị viên (ADMIN).
 /// Bao gồm thống kê doanh thu, trạng thái đơn hàng và cảnh báo tồn kho thấp.
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/reports")]
-[Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+[Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
 public class ReportsController : ControllerBase
 {
     private readonly IReportingService _reportingService;

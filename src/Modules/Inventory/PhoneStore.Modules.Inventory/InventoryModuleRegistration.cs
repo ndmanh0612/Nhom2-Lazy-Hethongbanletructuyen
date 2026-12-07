@@ -30,11 +30,11 @@ public static class InventoryModuleRegistration
 /// <summary>
 /// FR-14 (N2LHTBLTT-21): Quản trị tồn kho — nhập kho, điều chỉnh tồn, nhật ký tồn kho.
 ///
-/// Các endpoint quản trị yêu cầu vai trò STAFF hoặc ADMIN.
+/// Các endpoint xem và điều chỉnh kho chỉ dành cho ADMIN.
 /// </summary>
 [ApiController]
 [Route("api/v1/admin/inventory")]
-[Authorize(Policy = AuthorizationPolicies.RequireStaff)]
+[Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
 public class InventoryController : ControllerBase
 {
     private readonly IInventoryService _inventoryService;

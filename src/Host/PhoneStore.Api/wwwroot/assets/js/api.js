@@ -58,13 +58,15 @@ const Api = (() => {
         return match ? decodeURIComponent(match.split('=')[1]) : null;
     }
 
-    async function request(path, options = {}) {
+    async function request(path, options = {}, retried = false) {
         const method = (options.method || 'GET').toUpperCase();
         const headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
 
-        if (options.body !== undefined && typeof options.body !== 'string') {
+        const multipart = typeof FormData !== 'undefined' && options.body instanceof FormData;
+        let body = options.body;
+        if (body !== undefined && !multipart) {
             headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify(options.body);
+            if (typeof body !== 'string') body = JSON.stringify(body);
         }
 
         if (accessToken) {
@@ -79,16 +81,16 @@ const Api = (() => {
             }
         }
 
-        const response = await fetch(`${BASE}${path}`, Object.assign({}, options, { method, headers }));
+        const response = await fetch(`${BASE}${path}`, Object.assign({}, options, { method, headers, body }));
 
         // 401 ở chính các endpoint xác thực (đăng nhập/đăng ký/làm mới) là lỗi nghiệp vụ
         // (sai mật khẩu...) chứ không phải hết phiên: giữ nguyên thông báo của server.
         const isAuthEndpoint = /^\/auth\/(login|register|refresh)/.test(path);
 
         if (response.status === 401 && !isAuthEndpoint) {
-            const refreshed = await tryRefreshToken();
+            const refreshed = !retried && await tryRefreshToken();
             if (refreshed) {
-                return request(path, options);
+                return request(path, options, true);
             }
             setSession(null, null);
             throw new ApiError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'UNAUTHORIZED', 401);
@@ -300,6 +302,16 @@ const Api = (() => {
     /* ---------------- Inventory & staff (FR-10, FR-11, FR-14, FR-15) ---------------- */
 
     const admin = {
+        async dashboard(query = {}) { return request(`/admin/reports/dashboard?${new URLSearchParams(query)}`); },
+        async auditLogs(query = {}) { return request(`/admin/audit-logs?${new URLSearchParams(query)}`); },
+        async createVariant(id, payload) { return request(`/admin/products/${id}/variants`, { method: 'POST', body: payload }); },
+        async addProductImage(id, imageUrl, sortOrder) { return request(`/admin/products/${id}/images`, { method: 'POST', body: { imageUrl, sortOrder } }); },
+        async uploadProductImage(id, file, sortOrder) {
+            const body = new FormData(); body.append('file', file); body.append('sortOrder', String(sortOrder));
+            return request(`/admin/products/${id}/images/upload`, { method: 'POST', body });
+        },
+        async deleteProductImage(id) { return request(`/admin/products/images/${id}`, { method: 'DELETE' }); },
+        async importStock(payload) { return request('/admin/inventory/stocks/import', { method: 'POST', body: payload }); },
         async products(query = {}) { return request(`/admin/products?${new URLSearchParams(query)}`); },
         async product(id) { return request(`/admin/products/${id}`); },
         async createProduct(payload) { return request('/admin/products', { method: 'POST', body: payload }); },

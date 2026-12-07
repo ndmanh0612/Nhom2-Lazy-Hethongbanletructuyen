@@ -12,6 +12,9 @@ public class CheckoutRequestValidator : AppValidator<CheckoutRequest>
 {
     public CheckoutRequestValidator()
     {
+        RuleFor(request => request.CartItemIds)
+            .Must(ids => ids is null || (ids.Count is > 0 and <= 50 && ids.All(id => id > 0) && ids.Distinct().Count() == ids.Count))
+            .WithMessage("Chọn từ 1 đến 50 sản phẩm hợp lệ, không trùng lặp.");
         RuleFor(request => request.PaymentMethod).Must(value => value is "COD" or "QR")
             .WithMessage("Phương thức thanh toán chỉ nhận COD hoặc QR.");
         RuleFor(request => request.ReceiverName)

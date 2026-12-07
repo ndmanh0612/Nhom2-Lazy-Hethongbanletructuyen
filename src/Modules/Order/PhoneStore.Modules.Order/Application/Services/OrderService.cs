@@ -149,10 +149,20 @@ public class OrderService : IOrderService
                 "DUPLICATE_ORDER");
         }
 
+        var selectedItems = cart.Items;
+        if (request.CartItemIds is not null)
+        {
+            var ids = request.CartItemIds.ToHashSet();
+            if (ids.Count == 0 || ids.Count != request.CartItemIds.Count || ids.Count > 50 ||
+                ids.Any(id => !cart.Items.Any(item => item.CartItemId == id)))
+                throw new ValidationException("cartItemIds", "Sản phẩm đã chọn không hợp lệ hoặc giỏ hàng đã thay đổi. Vui lòng chọn lại.");
+            selectedItems = cart.Items.Where(item => ids.Contains(item.CartItemId)).ToList();
+        }
+
         // Giá lấy lại từ Catalog lúc checkout để không dùng giá cũ trong giỏ.
         var itemDrafts = new List<OrderItemDraft>(cart.Items.Count);
         var flashItems = new List<FlashSaleReserveItem>();
-        foreach (var item in cart.Items)
+        foreach (var item in selectedItems)
         {
             var pricing = await _pricingContract.GetVariantPricingAsync(item.ProductVariantId, cancellationToken);
             if (pricing is null)
@@ -233,7 +243,7 @@ public class OrderService : IOrderService
             }
         }
 
-        await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken);
+        await _cartContract.MarkAsConvertedAsync(cart.CartId, cancellationToken, request.CartItemIds);
 
         return order;
     }

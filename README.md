@@ -339,3 +339,15 @@ Bộ khung Base Code và Git Workflow (`N2LHTBLTT-5`, `N2LHTBLTT-6`) đã hoàn 
 | **Nguyễn Tiến Đạt** | `S2-03`, `S2-09` | Tạo Migration DB PostgreSQL theo 5 schema, xây dựng Domain Entities & Migration cho Inventory Module | `src/Modules/Inventory/`, `docker/` |
 
 > *Chi tiết quy chuẩn commit, tạo nhánh và mở PR xem tại [GIT_WORKFLOW.md](GIT_WORKFLOW.md).*
+
+### Kiểm thử giao diện cửa hàng
+
+```powershell
+npm ci --prefix tests/storefront --ignore-scripts
+npm test --prefix tests/storefront
+```
+
+Các kiểm tra chạy trên DOM bằng jsdom: tìm kiếm, popup mật khẩu, nhập/xuất kho,
+chọn sản phẩm thanh toán, đăng sản phẩm kèm ảnh, báo cáo admin và gửi lại request sau khi refresh token.
+Giỏ hàng chỉ gửi các dòng đã chọn lên checkout; các dòng chưa mua được giữ trong giỏ hoạt động mới.
+Kho, quản lý sản phẩm và báo cáo quản trị chỉ dành cho ADMIN; STAFF tiếp tục xử lý đơn COD/QR.

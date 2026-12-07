@@ -542,7 +542,9 @@ public class CatalogService : ICatalogService
             request.BrandId,
             request.Name,
             request.Description,
-            request.SpecificationsJson);
+            request.SpecificationsJson ?? "{}");
+
+        product.UpdateInfo(product.Name, product.Description, product.SpecificationsJson, request.IsActive);
 
         if (request.Variants is not null && request.Variants.Count > 0)
         {

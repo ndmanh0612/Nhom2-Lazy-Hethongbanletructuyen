@@ -207,6 +207,6 @@ public class SecurityAuditAndTransactionsTests(PhoneStoreApiFactory factory)
     private sealed class FailingCart(ICartContract inner) : ICartContract
     {
         public Task<CartSnapshot?> GetActiveCartAsync(long userId, CancellationToken cancellationToken = default) => inner.GetActiveCartAsync(userId, cancellationToken);
-        public Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Injected cart failure");
+        public Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default, IReadOnlyList<long>? cartItemIds = null) => throw new InvalidOperationException("Injected cart failure");
     }
 }

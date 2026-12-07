@@ -13,13 +13,13 @@ namespace PhoneStore.IntegrationTests;
 /// - Điều chỉnh tồn thủ công (tăng / giảm).
 /// - Nhập kho hàng loạt.
 /// - Nhật ký tồn kho có thể lọc theo phiên bản sản phẩm và loại biến động.
-/// - Chỉ nhân viên / admin mới được gọi được API quản trị tồn kho.
+/// - Chỉ ADMIN được xem và điều chỉnh kho; STAFF và CUSTOMER bị từ chối.
 /// </summary>
 [Collection(ApiTestCollection.Name)]
 public class InventoryApiTests : IAsyncLifetime
 {
     private readonly PhoneStoreApiFactory _factory;
-    private HttpClient _staffClient = null!;
+    private HttpClient _adminClient = null!;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -30,12 +30,12 @@ public class InventoryApiTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _staffClient = await AuthTestHelper.CreateAuthenticatedStaffAsync(_factory);
+        _adminClient = await AuthTestHelper.CreateAuthenticatedAdminAsync(_factory);
     }
 
     public Task DisposeAsync()
     {
-        _staffClient.Dispose();
+        _adminClient.Dispose();
         return Task.CompletedTask;
     }
 
@@ -45,12 +45,12 @@ public class InventoryApiTests : IAsyncLifetime
         var variantId = await GetFirstVariantIdAsync();
 
         // Bảo đảm có bản ghi tồn kho trước khi nhập.
-        await _staffClient.PostAsJsonAsync(
+        await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import",
             new { productVariantId = variantId, quantity = 50, note = "Nhập kho test" },
             Json);
 
-        var response = await _staffClient.PostAsJsonAsync(
+        var response = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import",
             new { productVariantId = variantId, quantity = 20, note = "Nhập kho test" },
             Json);
@@ -63,7 +63,7 @@ public class InventoryApiTests : IAsyncLifetime
         stock.GetProperty("stockQuantity").GetInt32().Should().BeGreaterThanOrEqualTo(70);
 
         // Nhật ký biến động phải ghi lại.
-        var movements = await _staffClient.GetFromJsonAsync<JsonElement>(
+        var movements = await _adminClient.GetFromJsonAsync<JsonElement>(
             $"/api/v1/admin/inventory/movements?productVariantId={variantId}&type=IMPORT",
             Json);
 
@@ -82,12 +82,12 @@ public class InventoryApiTests : IAsyncLifetime
     {
         var variantId = await GetFirstVariantIdAsync();
 
-        await _staffClient.PostAsJsonAsync(
+        await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import",
             new { productVariantId = variantId, quantity = 30, note = (string?)null },
             Json);
 
-        var increase = await _staffClient.PostAsJsonAsync(
+        var increase = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/adjust",
             new { productVariantId = variantId, delta = 5, note = "Tăng thủ công" },
             Json);
@@ -96,7 +96,7 @@ public class InventoryApiTests : IAsyncLifetime
         var increased = (await increase.Content.ReadFromJsonAsync<JsonElement>(Json))
             .GetProperty("data").GetProperty("stockQuantity").GetInt32();
 
-        var decrease = await _staffClient.PostAsJsonAsync(
+        var decrease = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/adjust",
             new { productVariantId = variantId, delta = -3, note = "Giảm thủ công" },
             Json);
@@ -113,7 +113,7 @@ public class InventoryApiTests : IAsyncLifetime
     {
         var variantId = await GetFirstVariantIdAsync();
 
-        var response = await _staffClient.PostAsJsonAsync(
+        var response = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/adjust",
             new { productVariantId = variantId, delta = -999_999, note = (string?)null },
             Json);
@@ -126,7 +126,7 @@ public class InventoryApiTests : IAsyncLifetime
     {
         var variantId = await GetFirstVariantIdAsync();
 
-        var response = await _staffClient.PostAsJsonAsync(
+        var response = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/adjust",
             new { productVariantId = variantId, delta = 0, note = (string?)null },
             Json);
@@ -140,7 +140,7 @@ public class InventoryApiTests : IAsyncLifetime
         var firstVariantId = await GetFirstVariantIdAsync();
         var secondVariantId = await GetSecondVariantIdAsync();
 
-        var response = await _staffClient.PostAsJsonAsync(
+        var response = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import/batch",
             new
             {
@@ -166,12 +166,12 @@ public class InventoryApiTests : IAsyncLifetime
     {
         var variantId = await GetFirstVariantIdAsync();
 
-        await _staffClient.PostAsJsonAsync(
+        await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import",
             new { productVariantId = variantId, quantity = 3, note = (string?)null },
             Json);
 
-        var response = await _staffClient.GetAsync(
+        var response = await _adminClient.GetAsync(
             "/api/v1/admin/inventory/movements?type=ADJUSTMENT&page=1&pageSize=10");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -186,7 +186,7 @@ public class InventoryApiTests : IAsyncLifetime
     [Fact]
     public async Task Low_stock_list_returns_variants_at_or_below_threshold()
     {
-        var response = await _staffClient.GetAsync("/api/v1/admin/inventory/low-stock?threshold=0");
+        var response = await _adminClient.GetAsync("/api/v1/admin/inventory/low-stock?threshold=0");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -215,7 +215,7 @@ public class InventoryApiTests : IAsyncLifetime
     {
         var variantId = await GetFirstVariantIdAsync();
 
-        var response = await _staffClient.PostAsJsonAsync(
+        var response = await _adminClient.PostAsJsonAsync(
             "/api/v1/admin/inventory/stocks/import",
             new { productVariantId = variantId, quantity = 0, note = (string?)null },
             Json);
@@ -224,6 +224,29 @@ public class InventoryApiTests : IAsyncLifetime
 
         var payload = await response.Content.ReadFromJsonAsync<JsonElement>(Json);
         payload.GetProperty("code").GetString().Should().Be("VALIDATION_ERROR");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/admin/inventory/stocks")]
+    [InlineData("/api/v1/admin/inventory/stocks/1")]
+    [InlineData("/api/v1/admin/inventory/low-stock")]
+    [InlineData("/api/v1/admin/inventory/movements")]
+    [InlineData("/api/v1/admin/products/variants")]
+    [InlineData("/api/v1/admin/reports/dashboard")]
+    public async Task Staff_cannot_read_admin_stock_and_reports(string path)
+    {
+        using var staff = await AuthTestHelper.CreateAuthenticatedStaffAsync(_factory);
+        (await staff.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/admin/inventory/stocks/import")]
+    [InlineData("/api/v1/admin/inventory/stocks/adjust")]
+    [InlineData("/api/v1/admin/inventory/stocks/import/batch")]
+    public async Task Staff_cannot_modify_stock(string path)
+    {
+        using var staff = await AuthTestHelper.CreateAuthenticatedStaffAsync(_factory);
+        (await staff.PostAsJsonAsync(path, new { productVariantId = 1, quantity = 1, delta = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     // ---------------------------------------------------------------------

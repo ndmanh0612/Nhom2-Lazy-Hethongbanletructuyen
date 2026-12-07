@@ -34,9 +34,20 @@ public sealed class AuditSaveChangesInterceptor(IAuditLog audit) : SaveChangesIn
                 ("identity", "users") => new[] { "Role", "IsActive", "PasswordHash" },
                 ("catalog", "product_variants") => new[] { "Price", "IsActive" },
                 ("catalog", "products") => new[] { "IsActive" },
-                ("ordering", "orders") => new[] { "CollectedAmount", "PaymentStatus" },
+                ("ordering", "orders") => new[] { "CollectedAmount", "PaymentStatus", "Status" },
                 _ => Array.Empty<string>()
             };
+            if (entry.State == EntityState.Added && schema == "ordering" && table == "orders")
+                audit.Record(context, "OrderCreated", table, entry.Property("OrderNumber").CurrentValue!.ToString()!, "{}");
+            if (entry.State == EntityState.Added && schema == "catalog" && table == "products")
+            {
+                var name = entry.Property("Name").CurrentValue!.ToString()!;
+                audit.Record(context, "ProductCreated", table, name.Length > 80 ? name[..80] : name, JsonSerializer.Serialize(new { name }));
+            }
+            if (entry.State == EntityState.Added && schema == "inventory" && table == "stock_movements")
+                audit.Record(context, "StockChanged", "product_variants", entry.Property("ProductVariantId").CurrentValue!.ToString()!,
+                    JsonSerializer.Serialize(new { type = entry.Property("Type").CurrentValue?.ToString(), quantity = entry.Property("Quantity").CurrentValue,
+                        before = entry.Property("QuantityBefore").CurrentValue, after = entry.Property("QuantityAfter").CurrentValue }));
             if (entry.State == EntityState.Added && schema == "ordering" && table == "bank_transfer_receipts")
                 audit.Record(context, "BankTransferReconciled", table, entry.Property("Id").CurrentValue!.ToString()!,
                     JsonSerializer.Serialize(new
@@ -57,7 +68,7 @@ public sealed class AuditSaveChangesInterceptor(IAuditLog audit) : SaveChangesIn
                 {
                     "Role" => "UserRoleChanged", "PasswordHash" => "UserPasswordChanged",
                     "Price" => "ProductPriceChanged", "CollectedAmount" => Equals(entry.Property("PaymentMethod").CurrentValue, "QR") ? "BankTransferCollected" : "CodCollected",
-                    "PaymentStatus" => "PaymentStatusChanged",
+                    "PaymentStatus" => "PaymentStatusChanged", "Status" => "OrderStatusChanged",
                     _ => schema == "identity" ? "UserLockChanged"
                         : Equals(property.CurrentValue, false) ? "ProductDeleted" : "ProductRestored"
                 };

@@ -84,7 +84,8 @@ public record CreateProductRequest(
     string Name,
     string Description,
     string? SpecificationsJson,
-    IReadOnlyList<CreateVariantRequest>? Variants);
+    IReadOnlyList<CreateVariantRequest>? Variants,
+    bool IsActive = true);
 
 /// <summary>FR-13: Cập nhật thông tin sản phẩm (không đổi SKU).</summary>
 public record UpdateProductRequest(

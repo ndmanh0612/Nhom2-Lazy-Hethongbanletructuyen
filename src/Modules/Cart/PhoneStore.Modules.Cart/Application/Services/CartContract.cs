@@ -27,7 +27,7 @@ public class CartContract : ICartContract
         return ToSnapshot(cart);
     }
 
-    public async Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default)
+    public async Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default, IReadOnlyList<long>? cartItemIds = null)
     {
         var cart = await _cartRepository.GetByIdAsync(cartId, cancellationToken);
         if (cart is null)
@@ -35,8 +35,30 @@ public class CartContract : ICartContract
             return;
         }
 
+        CartEntity? remainingCart = null;
+        if (cartItemIds is not null)
+        {
+            var selected = cartItemIds.ToHashSet();
+            if (selected.Count == 0 || selected.Count != cartItemIds.Count || selected.Any(id => !cart.Items.Any(item => item.Id == id)))
+                throw new PhoneStore.BuildingBlocks.Exceptions.ValidationException("cartItemIds", "Sản phẩm đã chọn không thuộc giỏ hàng.");
+            var remaining = cart.Items.Where(item => !selected.Contains(item.Id)).ToList();
+            if (remaining.Count > 0)
+            {
+                remainingCart = CartEntity.Create(cart.UserId);
+                foreach (var item in remaining)
+                {
+                    remainingCart.AddItem(item.ProductVariantId, item.ProductName, item.Sku, item.UnitPrice, item.Quantity);
+                    cart.RemoveItem(item);
+                }
+            }
+        }
         cart.MarkAsConverted();
         await _cartRepository.SaveChangesAsync(cancellationToken);
+        if (remainingCart is not null)
+        {
+            await _cartRepository.AddAsync(remainingCart, cancellationToken);
+            await _cartRepository.SaveChangesAsync(cancellationToken);
+        }
     }
 
     private static CartSnapshot ToSnapshot(CartEntity cart)

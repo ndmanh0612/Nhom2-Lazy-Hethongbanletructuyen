@@ -86,6 +86,7 @@ const App = (() => {
         { pattern: '/don-hang', handler: Pages.orders },
         { pattern: '/don-hang/:id', handler: Pages.orderDetail },
         { pattern: '/tai-khoan', handler: Pages.account },
+        { pattern: '/quan-tri/thong-ke', handler: Pages.adminReports },
         { pattern: '/dang-nhap', handler: Pages.login },
         { pattern: '/dang-ky', handler: Pages.register },
         { pattern: '/quen-mat-khau', handler: Pages.forgotPassword },
@@ -245,6 +246,7 @@ const App = (() => {
     /* ---------------- Quick login ---------------- */
 
     function openQuickLogin() {
+        Pages.addPasswordToggles(document.getElementById('quick-login-form'));
         UI.openModal('quick-login-modal');
     }
 
@@ -258,7 +260,7 @@ const App = (() => {
             event.preventDefault();
             const form = event.target;
             try {
-                await Api.auth.login(form.email.value.trim(), form.password.value);
+                await Api.auth.login(form.elements.email.value.trim(), form.elements.password.value);
                 UI.closeModal('quick-login-modal');
                 UI.toast('Đăng nhập thành công.', 'success');
                 form.reset();
