@@ -16,6 +16,7 @@ function setup() {
         formatCurrency: value => String(value), formatDate: String, toast: message => messages.push(message), statusChip: String,
         render: html => { w.document.getElementById('app').innerHTML = html; }, loading() {}, breadcrumb: () => '',
         openModal: id => { w.document.getElementById(id).hidden = false; }, closeModal: id => { w.document.getElementById(id).hidden = true; } };
+    w.eval(read('assets/js/ui.js') + '\nwindow.UI.bindFormValidation = UI.bindFormValidation;');
     w.Api = { admin: {}, catalog: {}, cart: {}, auth: {}, order: {}, getUser: () => ({ role: 'ADMIN' }), isStaff: () => true, isAuthenticated: () => true };
     w.eval(read('assets/js/pages.js').replace('        home,', '        loadStocks, loadStaffDashboard, loadCodCollections, editAdminProduct, selectedCartItems, saveCartSelection, cartTotals,\n        home,') + '\nwindow.Pages = Pages;');
     const appSource = read('assets/js/app.js').replace("    document.addEventListener('DOMContentLoaded', init);", '').replace('        init,', '        bindSearch, bindQuickLogin,\n        init,');
@@ -72,13 +73,35 @@ test('cart selection updates totals, survives reload and checkout sends only sel
     await w.Pages.cart(); node('[data-select-cart="12"]').checked = false; change(node('[data-select-cart="12"]'));
     await until(() => node('#cart-checkout')?.textContent.includes('(1 sản phẩm)'));
     assert.match(node('.summary-row--total').textContent, /9030000/);
-    w.Api.auth.addresses = async () => [];
+    w.Api.auth.addresses = async () => [
+        { receiverName: 'Nguyễn Văn A', receiverPhone: '0912345678', addressText: 'Hà Nội' },
+        { receiverName: 'Nguyễn Văn B', receiverPhone: '0987654321', addressText: 'Hải Phòng' }
+    ];
+    w.Api.auth.profile = async () => ({ fullName: 'Nguyễn Văn A', phone: '0912345678' });
     w.Api.order.paymentOptions = async () => ({ qrEnabled: true });
-    await w.Pages.checkout(); assert.equal(node('#app').textContent.includes('WATCH'), false);
+    await w.Pages.checkout();
+    assert.equal(node('#app').textContent.includes('WATCH'), false);
     const form = node('#checkout-form');
-    for (const [key, value] of Object.entries({ receiverName: 'Nguyễn Văn A', receiverPhone: '0912345678', shippingAddress: 'Hà Nội', note: '' })) form.elements[key].value = value;
-    let payload; w.Api.order.checkout = async data => { payload = data; return { id: 99 }; }; submit(form);
-    await until(() => payload); assert.deepEqual(Array.from(payload.cartItemIds), [11]); dom.window.close();
+    assert.equal(form.elements.receiverName.value, 'Nguyễn Văn A');
+
+    w.Api.order.checkout = async () => {
+        throw Object.assign(new Error('Dữ liệu không hợp lệ.'), { fieldErrors: { ReceiverPhone: ['Số điện thoại không hợp lệ.'] } });
+    };
+    submit(form);
+    await until(() => form.elements.receiverPhone.getAttribute('aria-invalid') === 'true');
+
+    form.elements.addressChoice.value = '1';
+    change(form.elements.addressChoice);
+    assert.equal(form.elements.receiverPhone.getAttribute('aria-invalid'), null);
+
+    let payload;
+    w.Api.order.checkout = async data => { payload = data; return { id: 99 }; };
+    submit(form);
+    await until(() => payload);
+    assert.deepEqual(Array.from(payload.cartItemIds), [11]);
+    assert.equal(payload.receiverName, 'Nguyễn Văn B');
+    assert.equal(payload.shippingAddress, 'Hải Phòng');
+    dom.window.close();
 });
 
 async function productEditor(env) {

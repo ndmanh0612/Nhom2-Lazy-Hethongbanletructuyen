@@ -46,6 +46,24 @@ test('successful customer login merges the guest cart using the new session', as
     ]);
 });
 
+test('a rejected guest cart merge keeps login and does not replay with a refreshed token', async t => {
+    const { w, dom } = setup();
+    t.after(() => dom.window.close());
+    w.Api.setSession(null, null);
+    const requests = [];
+    w.fetch = async url => {
+        requests.push(url);
+        return url.endsWith('/auth/login')
+            ? response(200, { accessToken: 'customer-token', userId: 1, role: 'CUSTOMER' })
+            : response(401);
+    };
+
+    await w.Api.auth.login('customer@example.com', 'test-password');
+
+    assert.deepEqual(requests, ['/api/v1/auth/login', '/api/v1/cart/merge-guest']);
+    assert.equal(w.Api.getAccessToken(), 'customer-token');
+});
+
 test('image upload preserves FormData and lets the browser set multipart boundary', async () => {
     const { w, dom } = setup(); let options;
     w.fetch = async (_, supplied) => { options = supplied; return response(201, { id: 2 }); };

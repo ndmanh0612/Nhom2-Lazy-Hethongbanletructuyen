@@ -12,6 +12,7 @@ const Api = (() => {
     const USER_KEY = 'phonestore.user';
 
     let accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) || null;
+    let sessionRevision = 0;
 
     /* ---------------- Token / user state ---------------- */
 
@@ -20,6 +21,7 @@ const Api = (() => {
     }
 
     function setSession(token, user) {
+        sessionRevision += 1;
         accessToken = token || null;
         if (token) {
             sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
@@ -85,9 +87,10 @@ const Api = (() => {
 
         // 401 ở chính các endpoint xác thực (đăng nhập/đăng ký/làm mới) là lỗi nghiệp vụ
         // (sai mật khẩu...) chứ không phải hết phiên: giữ nguyên thông báo của server.
-        const isAuthEndpoint = /^\/auth\/(login|register|refresh)/.test(path);
+        // A guest cart can only be merged using the session that just signed in.
+        const preserveUnauthorized = /^\/auth\/(login|register|refresh)/.test(path) || path === '/cart/merge-guest';
 
-        if (response.status === 401 && !isAuthEndpoint) {
+        if (response.status === 401 && !preserveUnauthorized) {
             const refreshed = !retried && await tryRefreshToken();
             if (refreshed) {
                 return request(path, options, true);

@@ -719,11 +719,14 @@ const Pages = (() => {
 
         UI.loading('Đang chuẩn bị thanh toán...');
 
-        const [fullCart, addresses, paymentOptions] = await Promise.all([
+        const checkoutRoute = window.location.hash;
+        const [fullCart, addressResult, profile, paymentOptions] = await Promise.all([
             Api.cart.get(),
-            Api.auth.addresses().catch(() => []),
+            Api.auth.addresses().catch(() => null),
+            Api.auth.profile().catch(() => null),
             Api.order.paymentOptions()
         ]);
+        if (window.location.hash !== checkoutRoute) return;
 
         const items = selectedCartItems(fullCart);
         const cartData = { ...fullCart, items, ...cartTotals(items) };
@@ -732,7 +735,15 @@ const Pages = (() => {
             return;
         }
 
-        const selected = addresses[0] || { receiverName: '', receiverPhone: '', addressText: '' };
+        const addresses = addressResult || [];
+        const defaultIndex = addresses.findIndex(address => address.isDefault);
+        const initialIndex = addresses.length ? Math.max(0, defaultIndex) : -1;
+        let manualAddress = {
+            receiverName: profile?.fullName || Api.getUser()?.fullName || '',
+            receiverPhone: profile?.phone || '',
+            addressText: ''
+        };
+        const selected = addresses[initialIndex] || manualAddress;
         const shippingFee = cartData.subtotal >= 10000000 ? 0 : 30000;
 
         UI.render(`
@@ -746,8 +757,18 @@ const Pages = (() => {
                     <div class="panel" style="margin-bottom:16px">
                         <div class="panel__head">Thông tin người nhận</div>
                         <div class="panel__body">
-                            ${addresses.length > 1 ? '<button class="btn btn--outline btn--sm" id="btn-pick-address" style="margin-bottom:14px">Chọn địa chỉ khác</button>' : ''}
                             <form class="form" id="checkout-form">
+                                ${addressResult === null ? '<p role="status">Không tải được địa chỉ đã lưu. Bạn vẫn có thể nhập thông tin nhận hàng.</p>' : ''}
+                                ${addresses.length ? `
+                                    <label class="field">
+                                        <span class="field__label">Chọn địa chỉ nhận hàng</span>
+                                        <select name="addressChoice">
+                                            ${addresses.map((address, index) =>
+                                                `<option value="${index}"${index === initialIndex ? ' selected' : ''}>${escapeHtml(address.receiverName)} · ${escapeHtml(address.addressText)}${address.isDefault ? ' (mặc định)' : ''}</option>`
+                                            ).join('')}
+                                            <option value="manual">Nhập địa chỉ khác cho đơn này</option>
+                                        </select>
+                                    </label>` : ''}
                                 <div class="form__grid-2">
                                     <label class="field">
                                         <span class="field__label">Họ và tên người nhận *</span>
@@ -798,21 +819,34 @@ const Pages = (() => {
                 </aside>
             </div>`);
 
-        const pickAddressButton = document.getElementById('btn-pick-address');
-        if (pickAddressButton) {
-            pickAddressButton.addEventListener('click', async () => {
-                const chosen = await new Promise(resolve => UI.pickAddress(addresses, resolve));
-                if (chosen) {
-                    const form = document.getElementById('checkout-form');
-                    form.elements.receiverName.value = chosen.receiverName;
-                    form.elements.receiverPhone.value = chosen.receiverPhone;
-                    form.elements.shippingAddress.value = chosen.addressText;
+        const checkoutForm = document.getElementById('checkout-form');
+        const checkoutValidation = UI.bindFormValidation(checkoutForm);
+        const choice = checkoutForm.elements.namedItem('addressChoice');
+        if (choice) {
+            const { receiverName, receiverPhone, shippingAddress } = checkoutForm.elements;
+            choice.addEventListener('change', () => {
+                const address = choice.value === 'manual' ? manualAddress : addresses[Number(choice.value)];
+                receiverName.value = address.receiverName;
+                receiverPhone.value = address.receiverPhone;
+                shippingAddress.value = address.addressText;
+                for (const field of [receiverName, receiverPhone, shippingAddress]) {
+                    checkoutValidation.setField(field, '');
                 }
             });
+
+            for (const field of [receiverName, receiverPhone, shippingAddress]) {
+                field.addEventListener('input', () => {
+                    choice.value = 'manual';
+                    manualAddress = {
+                        receiverName: receiverName.value,
+                        receiverPhone: receiverPhone.value,
+                        addressText: shippingAddress.value
+                    };
+                });
+            }
         }
 
-        const checkoutValidation = UI.bindFormValidation(document.getElementById('checkout-form'));
-        document.getElementById('checkout-form').addEventListener('submit', async event => {
+        checkoutForm.addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
             const submitButton = form.querySelector('button[type="submit"]');
