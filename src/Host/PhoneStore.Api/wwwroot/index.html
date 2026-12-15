@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#e8380d">
     <meta name="description" content="PhoneStore — cửa hàng điện thoại trực tuyến: điện thoại, tablet, laptop, phụ kiện giá tốt, trả góp 0%, giao hàng toàn quốc.">
     <title>PhoneStore — Điện thoại, phụ kiện giá tốt</title>
-    <link rel="stylesheet" href="/assets/css/app.css?v=20261207-3">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20261215-1">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8380d'/%3E%3Crect x='11' y='6' width='10' height='20' rx='2.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -144,7 +144,7 @@
     <div class="modal__panel modal__panel--sm" role="dialog" aria-modal="true" aria-labelledby="quick-login-title">
         <button class="modal__close" type="button" data-close-modal aria-label="Đóng">&times;</button>
         <h3 id="quick-login-title" class="modal__title">Đăng nhập PhoneStore</h3>
-        <form id="quick-login-form" class="form" novalidate>
+        <form id="quick-login-form" class="form">
             <label class="field">
                 <span class="field__label">Email</span>
                 <input type="email" name="email" required placeholder="ban@email.com" autocomplete="username">
@@ -153,6 +153,7 @@
                 <span class="field__label">Mật khẩu</span>
                 <input type="password" name="password" required placeholder="••••••••" autocomplete="current-password">
             </label>
+            <div class="form__error" hidden></div>
             <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
             <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
         </form>
@@ -161,9 +162,9 @@
 
 <script src="/assets/js/api.js?v=20261207-4"></script>
 <script src="/assets/js/mock.js?v=20261207-3"></script>
-<script src="/assets/js/ui.js?v=20261207-3"></script>
+<script src="/assets/js/ui.js?v=20261215-1"></script>
 <script src="/assets/js/account-management.js?v=20261207-4"></script>
-<script src="/assets/js/pages.js?v=20261207-4"></script>
-<script src="/assets/js/app.js?v=20261207-4"></script>
+<script src="/assets/js/pages.js?v=20261215-1"></script>
+<script src="/assets/js/app.js?v=20261215-1"></script>
 </body>
 </html>

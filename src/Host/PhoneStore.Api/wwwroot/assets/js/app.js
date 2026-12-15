@@ -256,7 +256,9 @@ const App = (() => {
         if (!modal) return;
 
         modal.querySelectorAll('[data-close-modal]').forEach(node => node.addEventListener('click', () => UI.closeModal('quick-login-modal')));
-        document.getElementById('quick-login-form').addEventListener('submit', async event => {
+        const quickLogin = document.getElementById('quick-login-form');
+        const validation = UI.bindFormValidation(quickLogin);
+        quickLogin.addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
             try {
@@ -267,7 +269,7 @@ const App = (() => {
                 await refreshCartBadge();
                 route();
             } catch (error) {
-                UI.toast(error.message, 'error');
+                validation.showApiError(error);
             }
         });
     }
