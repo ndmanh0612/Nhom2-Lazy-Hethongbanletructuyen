@@ -67,6 +67,17 @@ $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetB
 
 > `docker/env.prod` đã nằm trong `.gitignore` — **không được push lên GitHub**.
 
+Production phát cookie xác thực có cờ `Secure`. Khi triển khai cho người dùng,
+cấu hình HTTPS ở lớp ingress và dùng origin HTTPS tương ứng trong `PUBLIC_ORIGIN`.
+Đặt `JWT_ACCESS_TOKEN_MINUTES=15` nếu file môi trường cũ đang ghi đè thời hạn JWT.
+
+Compose gán IP cố định cho nginx để API chỉ nhận forwarded headers từ proxy đã
+cấu hình. Nếu subnet mặc định `172.30.217.0/24` bị trùng, đặt đồng thời
+`PHONESTORE_NETWORK_SUBNET` và `PHONESTORE_PROXY_IP` với IP nằm trong subnet đó.
+Với proxy ngoài Compose, khai báo IP tin cậy bằng `ForwardedHeaders__KnownProxies__0`.
+Khi nâng cấp stack đã có network Compose với cấu hình cũ, tạo lại network và giữ
+volume `pgdata`.
+
 ---
 
 ## 3. Build & chạy

@@ -14,10 +14,14 @@ namespace PhoneStore.Modules.Identity.Infrastructure.Services;
 public class RefreshTokenStore : IRefreshTokenStore
 {
     private readonly IdentityDbContext _dbContext;
+    private readonly SessionValidationCache _sessionCache;
+    private readonly TimeProvider _timeProvider;
 
-    public RefreshTokenStore(IdentityDbContext dbContext)
+    public RefreshTokenStore(IdentityDbContext dbContext, SessionValidationCache sessionCache, TimeProvider timeProvider)
     {
         _dbContext = dbContext;
+        _sessionCache = sessionCache;
+        _timeProvider = timeProvider;
     }
 
     public async Task StoreAsync(
@@ -63,11 +67,30 @@ public class RefreshTokenStore : IRefreshTokenStore
     {
         if (!Enum.TryParse<UserRole>(role, out var userRole) || !Enum.IsDefined(userRole)) return false;
 
-        var now = DateTimeOffset.UtcNow;
-        return await (from token in _dbContext.RefreshTokens
-                      join user in _dbContext.Users on token.UserId equals user.Id
-                      where token.TokenHash == tokenHash && token.UserId == userId
-                          && !token.IsRevoked && token.ExpiresAt > now && user.IsActive && user.Role == userRole
-                      select token.Id).AnyAsync(cancellationToken);
+
+        while (!_sessionCache.TryGetActive(tokenHash, userId, userRole, out var revision))
+        {
+            var now = _timeProvider.GetUtcNow();
+            var expiresAt = await (from token in _dbContext.RefreshTokens
+                                   join user in _dbContext.Users on token.UserId equals user.Id
+                                   where token.TokenHash == tokenHash && token.UserId == userId
+                                       && !token.IsRevoked && token.ExpiresAt > now && user.IsActive
+                                       && user.Role == userRole
+                                       && (user.LockoutUntil == null || user.LockoutUntil <= now)
+                                   select (DateTimeOffset?)token.ExpiresAt).SingleOrDefaultAsync(cancellationToken);
+            if (expiresAt is null || expiresAt <= _timeProvider.GetUtcNow())
+            {
+                return false;
+            }
+
+            var cacheUntil = now + SessionValidationCache.Lifetime;
+            if (_sessionCache.TryRemember(tokenHash, userId, userRole,
+                expiresAt.Value < cacheUntil ? expiresAt.Value : cacheUntil, revision))
+            {
+                return true;
+            }
+        }
+
+        return true;
     }
 }

@@ -4,6 +4,8 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using System.Data;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
@@ -34,7 +36,7 @@ public interface IIdentityService
     Task<Result<PagedResult<UserProfileDto>>> GetStaffAsync(StaffFilterQuery query, CancellationToken cancellationToken = default);
     Task<Result<UserProfileDto>> ChangeRoleAsync(long userId, ChangeRoleRequest request, long actorId, CancellationToken cancellationToken = default);
     Task<Result<UserProfileDto>> LockAccountAsync(long userId, LockAccountRequest request, long actorId, CancellationToken cancellationToken = default);
-    Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, CancellationToken cancellationToken = default);
+    Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, long actorId, CancellationToken cancellationToken = default);
 
     // Quên mật khẩu (OTP)
     Task<Result<ForgotPasswordResponseDto>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
@@ -50,12 +52,16 @@ public class IdentityService : IIdentityService
     private readonly ILogger<IdentityService>? _logger;
     private readonly IHostEnvironment? _environment;
     private readonly IPasswordResetEmailSender? _passwordResetEmailSender;
+    private readonly SessionValidationCache _sessionCache;
+    private readonly TimeProvider _timeProvider;
 
     public IdentityService(
         IdentityDbContext dbContext,
         IPasswordHasher passwordHasher,
         ITokenService tokenService,
         IRefreshTokenStore refreshTokenStore,
+        SessionValidationCache sessionCache,
+        TimeProvider timeProvider,
         ILogger<IdentityService>? logger = null,
         IHostEnvironment? environment = null,
         IPasswordResetEmailSender? passwordResetEmailSender = null)
@@ -67,6 +73,8 @@ public class IdentityService : IIdentityService
         _logger = logger;
         _environment = environment;
         _passwordResetEmailSender = passwordResetEmailSender;
+        _sessionCache = sessionCache;
+        _timeProvider = timeProvider;
     }
 
     // -----------------------------------------------------------------------
@@ -127,15 +135,43 @@ public class IdentityService : IIdentityService
             .FromSqlInterpolated($"SELECT * FROM identity.users WHERE \"Email\" = {normalizedEmail} FOR UPDATE")
             .FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
 
-        // NFR-01: Thông báo đăng nhập sai không tiết lộ email có tồn tại
-        if (user == null || !_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
+        if (user is null)
         {
+            throw new UnauthorizedException("Email hoặc mật khẩu không chính xác.", "INVALID_CREDENTIALS");
+        }
+
+        if (user.IsTemporarilyLocked(_timeProvider.GetUtcNow()))
+        {
+            throw TemporarilyLocked();
+        }
+
+        if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
+        {
+            if (user.IsActive)
+            {
+                user.RecordFailedLogin(_timeProvider.GetUtcNow());
+                var locked = user.LockoutUntil.HasValue;
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                var revokedSessions = locked ? await RevokeAllSessionsAsync(user.Id, cancellationToken) : [];
+                await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
+                if (locked)
+                {
+                    throw TemporarilyLocked();
+                }
+            }
+
             throw new UnauthorizedException("Email hoặc mật khẩu không chính xác.", "INVALID_CREDENTIALS");
         }
 
         if (!user.IsActive)
         {
             throw new ForbiddenException("Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.", "ACCOUNT_LOCKED");
+        }
+
+        if (user.FailedLoginCount != 0)
+        {
+            user.ClearFailedLogins();
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
         var tokenPair = await _tokenService.CreateTokenPairAsync(
@@ -182,13 +218,18 @@ public class IdentityService : IIdentityService
             throw new ForbiddenException("Tài khoản của bạn đã bị khóa.", "ACCOUNT_LOCKED");
         }
 
+        if (user.IsTemporarilyLocked(_timeProvider.GetUtcNow()))
+        {
+            throw TemporarilyLocked();
+        }
+
         var newTokenPair = await _tokenService.CreateTokenPairAsync(
             user.Id,
             user.Email,
             user.Role.ToString(),
             cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        await CommitRevocationsAsync(transaction, [tokenHash], cancellationToken);
         return Result.Success(ToAuthDto(user, newTokenPair));
     }
 
@@ -203,6 +244,7 @@ public class IdentityService : IIdentityService
         if (!string.IsNullOrWhiteSpace(tokenHash))
         {
             await _refreshTokenStore.RevokeAsync(tokenHash, cancellationToken);
+            _sessionCache.Invalidate([tokenHash]);
         }
 
         return Result.Success();
@@ -271,9 +313,9 @@ public class IdentityService : IIdentityService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // Đổi mật khẩu phải thu hồi mọi phiên đang mở (N2LHTBLTT-38).
-        await RevokeAllSessionsAsync(userId, cancellationToken);
+        var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success();
     }
 
@@ -400,9 +442,23 @@ public class IdentityService : IIdentityService
 
     public async Task<Result<UserProfileDto>> ChangeRoleAsync(long userId, ChangeRoleRequest request, long actorId, CancellationToken cancellationToken = default)
     {
-        if (!Enum.TryParse<UserRole>(request.Role, ignoreCase: true, out var role))
+        if (!Enum.TryParse<UserRole>(request.Role, ignoreCase: true, out var role)
+            || role is not (UserRole.ADMIN or UserRole.STAFF))
         {
             throw new ValidationException("role", "Vai trò không hợp lệ. Chỉ nhận STAFF hoặc ADMIN.");
+        }
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await LockAdminChangesAsync(cancellationToken);
+        var user = await LockUserAsync(userId, cancellationToken);
+        if (user == null)
+        {
+            throw new NotFoundException("Không tìm thấy tài khoản.", "USER_NOT_FOUND");
+        }
+
+        if (role != UserRole.ADMIN)
+        {
+            await EnsureAnotherAdminAsync(user, cancellationToken);
         }
 
         if (userId == actorId)
@@ -410,65 +466,74 @@ public class IdentityService : IIdentityService
             throw new ValidationException("userId", "Không thể tự đổi vai trò của chính mình.");
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var user = await LockUserAsync(userId, cancellationToken);
-        if (user == null)
-        {
-            throw new NotFoundException("Không tìm thấy tài khoản.", "USER_NOT_FOUND");
-        }
-
         user.ChangeRole(role);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // Vai trò cũ không còn hợp lệ nên phải đăng nhập lại để lấy claim mới.
-        await RevokeAllSessionsAsync(userId, cancellationToken);
+        var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success(ToProfileDto(user));
     }
 
     public async Task<Result<UserProfileDto>> LockAccountAsync(long userId, LockAccountRequest request, long actorId, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        await LockAdminChangesAsync(cancellationToken);
+        var user = await LockUserAsync(userId, cancellationToken);
+        if (user == null)
+        {
+            throw new NotFoundException("Không tìm thấy tài khoản.", "USER_NOT_FOUND");
+        }
+
+        if (request.IsLocked)
+        {
+            await EnsureAnotherAdminAsync(user, cancellationToken);
+        }
+
         if (userId == actorId)
         {
             throw new ValidationException("userId", "Không thể tự khóa tài khoản của chính mình.");
         }
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var user = await LockUserAsync(userId, cancellationToken);
-        if (user == null)
-        {
-            throw new NotFoundException("Không tìm thấy tài khoản.", "USER_NOT_FOUND");
-        }
-
         user.Lock(request.IsLocked);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        if (request.IsLocked)
-        {
-            // Khoá tài khoản phải chấm dứt mọi phiên đang mở.
-            await RevokeAllSessionsAsync(userId, cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
+        var revokedSessions = request.IsLocked ? await RevokeAllSessionsAsync(userId, cancellationToken) : [];
+        await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success(ToProfileDto(user));
     }
 
-    public async Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, long actorId, CancellationToken cancellationToken = default)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var user = await LockUserAsync(userId, cancellationToken);
+        var users = await _dbContext.Users.FromSqlInterpolated($"""
+            SELECT * FROM identity.users WHERE "Id" IN ({actorId}, {userId}) ORDER BY "Id" FOR UPDATE
+            """).ToListAsync(cancellationToken);
+        var actor = users.SingleOrDefault(u => u.Id == actorId);
+        if (actor is not { IsActive: true, Role: UserRole.ADMIN }
+            || actor.IsTemporarilyLocked(_timeProvider.GetUtcNow()))
+        {
+            throw new ForbiddenException("Bạn không có quyền đặt lại mật khẩu.", "FORBIDDEN");
+        }
+
+        var user = users.SingleOrDefault(u => u.Id == userId);
         if (user == null)
         {
             throw new NotFoundException("Không tìm thấy tài khoản.", "USER_NOT_FOUND");
+        }
+
+        if (user.Id != actor.Id && user.Role == UserRole.ADMIN)
+        {
+            throw new ForbiddenException("Không thể đặt lại mật khẩu của quản trị viên khác.", "FORBIDDEN");
         }
 
         user.UpdatePassword(_passwordHasher.HashPassword(request.NewPassword));
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await RevokeAllSessionsAsync(userId, cancellationToken);
+        var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+        await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success();
     }
 
@@ -616,11 +681,28 @@ public class IdentityService : IIdentityService
         _dbContext.Users.FromSqlInterpolated($"SELECT * FROM identity.users WHERE \"Id\" = {userId} FOR UPDATE")
             .FirstOrDefaultAsync(cancellationToken);
 
+    // ReadCommitted lets the check see the last committed change after this lock is acquired.
+    private Task LockAdminChangesAsync(CancellationToken cancellationToken) =>
+        _dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(112, 1)", cancellationToken);
+
+    private async Task EnsureAnotherAdminAsync(User user, CancellationToken cancellationToken)
+    {
+        if (user.IsActive && user.Role == UserRole.ADMIN
+            && !await _dbContext.Users.AnyAsync(
+                u => u.Id != user.Id && u.IsActive && u.Role == UserRole.ADMIN, cancellationToken))
+        {
+            throw new ConflictException("Không thể hạ quyền hoặc khóa quản trị viên hoạt động cuối cùng.", "LAST_ADMIN");
+        }
+    }
+
+    private static ForbiddenException TemporarilyLocked() =>
+        new("Tài khoản tạm khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau.", "ACCOUNT_TEMPORARILY_LOCKED");
+
     /// <summary>
     /// N2LHTBLTT-38: Thu hồi toàn bộ phiên của một người dùng — dùng khi đổi
     /// mật khẩu, khoá tài khoản hoặc đổi vai trò.
     /// </summary>
-    private async Task RevokeAllSessionsAsync(long userId, CancellationToken cancellationToken)
+    private async Task<string[]> RevokeAllSessionsAsync(long userId, CancellationToken cancellationToken)
     {
         var tokens = await _dbContext.RefreshTokens
             .Where(t => t.UserId == userId && !t.IsRevoked)
@@ -628,7 +710,7 @@ public class IdentityService : IIdentityService
 
         if (tokens.Count == 0)
         {
-            return;
+            return [];
         }
 
         foreach (var token in tokens)
@@ -637,6 +719,14 @@ public class IdentityService : IIdentityService
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        return tokens.Select(token => token.TokenHash).ToArray();
+    }
+
+    private async Task CommitRevocationsAsync(
+        IDbContextTransaction transaction, IReadOnlyList<string> sessionIds, CancellationToken cancellationToken)
+    {
+        await transaction.CommitAsync(cancellationToken);
+        _sessionCache.Invalidate(sessionIds);
     }
 
     private static AuthResponseDto ToAuthDto(User user, TokenPair tokenPair)

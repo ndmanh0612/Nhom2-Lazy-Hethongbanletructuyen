@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Infrastructure.Web;
@@ -18,6 +19,7 @@ namespace PhoneStore.Modules.Identity.Endpoints;
 /// </summary>
 [ApiController]
 [Route("api/v1/auth")]
+[EnableRateLimiting(IdentityRateLimitPolicies.Identity)]
 public class AuthController : ControllerBase
 {
     private readonly IIdentityService _identityService;
@@ -49,6 +51,7 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(IdentityRateLimitPolicies.Login)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         var result = await _identityService.LoginAsync(request, cancellationToken);

@@ -332,6 +332,9 @@ public class AuthAndStaffApiTests : IAsyncLifetime
     public async Task Admin_cannot_change_own_role()
     {
         using var adminClient = await AuthTestHelper.CreateAuthenticatedAdminAsync(_factory);
+        using var anotherAdmin = await adminClient.PostAsJsonAsync("/api/v1/admin/staff",
+            new { email = AuthTestHelper.NewEmail(), password = "Admin@123", fullName = "Other Admin", role = "ADMIN" }, Json);
+        anotherAdmin.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var profile = await adminClient.GetFromJsonAsync<JsonElement>("/api/v1/me", Json);
         var adminId = profile.GetProperty("data").GetProperty("id").GetInt64();

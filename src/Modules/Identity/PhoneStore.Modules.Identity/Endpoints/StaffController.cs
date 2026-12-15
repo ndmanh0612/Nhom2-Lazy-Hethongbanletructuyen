@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Exceptions;
@@ -17,6 +18,7 @@ namespace PhoneStore.Modules.Identity.Endpoints;
 [ApiController]
 [Route("api/v1/admin/staff")]
 [Authorize(Policy = AuthorizationPolicies.RequireAdmin)]
+[EnableRateLimiting(IdentityRateLimitPolicies.Identity)]
 public class StaffController : ControllerBase
 {
     private readonly IIdentityService _identityService;
@@ -84,7 +86,7 @@ public class StaffController : ControllerBase
         [FromBody] ResetPasswordRequest request,
         CancellationToken cancellationToken)
     {
-        await _identityService.ResetPasswordAsync(userId, request, cancellationToken);
+        await _identityService.ResetPasswordAsync(userId, request, RequireActorId(), cancellationToken);
         return Ok(ApiResponse.Ok("Đặt lại mật khẩu thành công."));
     }
 

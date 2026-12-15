@@ -80,7 +80,7 @@ services:
       # Khoá ký JWT bắt buộc ở Production (>= 32 ký tự), lấy từ file .env.prod.
       Authentication__SigningKey: ${PHONESTORE_SIGNING_KEY:?Thiếu PHONESTORE_SIGNING_KEY trong file .env.prod}
       Authentication__AllowDevelopmentSigningKey: "false"
-      Authentication__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-60}
+      Authentication__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
       Authentication__RefreshTokenDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
       Payments__BankTransfer__Enabled: ${QR_PAYMENT_ENABLED:-false}
       Payments__BankTransfer__BankBin: ${QR_BANK_BIN:-}

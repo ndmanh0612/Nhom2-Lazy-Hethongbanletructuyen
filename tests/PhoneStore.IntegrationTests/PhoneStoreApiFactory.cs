@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 
 namespace PhoneStore.IntegrationTests;
 
@@ -99,6 +100,13 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             services.AddScoped<MediatR.INotificationHandler<PhoneStore.BuildingBlocks.Contracts.Order.OrderCancelled>, FailOnceOrderCancelledHandler>();
             services.AddControllers().AddApplicationPart(typeof(SecurityProbeController).Assembly);
         });
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["RateLimiting:LoginPermitLimit"] = "10000",
+                ["RateLimiting:AnonymousPermitLimit"] = "10000",
+                ["RateLimiting:UserPermitLimit"] = "10000"
+            }));
     }
 }
 

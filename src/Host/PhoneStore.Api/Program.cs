@@ -4,6 +4,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using PhoneStore.BuildingBlocks.Infrastructure.Audit;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -111,6 +112,11 @@ var app = builder.Build();
 app.UseForwardedHeaders();
 app.UseSerilogRequestLogging();
 
+if (app.Environment.IsProduction())
+{
+    app.UseCookiePolicy(new CookiePolicyOptions { Secure = CookieSecurePolicy.Always });
+}
+
 // N2LHTBLTT-40: Seed dữ liệu tối thiểu cho môi trường local (idempotent).
 // N2LHTBLTT-41: Môi trường Production dùng cờ cấu hình để bật/tắt migration và seed,
 // vì migration cần chạy khi DB đã sẵn sàng (thường là job riêng trước khi restart API).
@@ -202,6 +208,7 @@ app.UseCors("AllowApp");
 
 // Exception middleware bao cả xác thực vì việc kiểm tra phiên có truy vấn DB.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // N2LHTBLTT-38: Bảo vệ CSRF cho các endpoint dùng cookie để xác thực.
