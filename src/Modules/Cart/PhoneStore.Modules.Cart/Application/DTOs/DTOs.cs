@@ -13,7 +13,7 @@ public record CartItemDto(
 
 public record CartDto(
     long Id,
-    long UserId,
+    long? UserId,
     string Status,
     int TotalQuantity,
     long Subtotal,

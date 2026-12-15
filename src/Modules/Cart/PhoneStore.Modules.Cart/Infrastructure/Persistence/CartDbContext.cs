@@ -30,6 +30,9 @@ public class CartDbContext : DbContext
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").IsRequired();
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
+            entity.Property(e => e.GuestKey).HasMaxLength(64);
+            entity.HasIndex(e => e.GuestKey).IsUnique();
+
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => new { e.UserId, e.Status });
             entity.ToTable(t => t.HasCheckConstraint("ck_carts_status", "\"Status\" IN ('ACTIVE', 'CONVERTED', 'ABANDONED')"));

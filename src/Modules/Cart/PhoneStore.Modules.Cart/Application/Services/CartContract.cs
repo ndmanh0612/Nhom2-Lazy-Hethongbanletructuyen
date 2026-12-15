@@ -24,13 +24,13 @@ public class CartContract : ICartContract
             return null;
         }
 
-        return ToSnapshot(cart);
+        return ToSnapshot(cart, userId);
     }
 
     public async Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default, IReadOnlyList<long>? cartItemIds = null)
     {
         var cart = await _cartRepository.GetByIdAsync(cartId, cancellationToken);
-        if (cart is null)
+        if (cart is null || cart.UserId is not long userId)
         {
             return;
         }
@@ -44,7 +44,7 @@ public class CartContract : ICartContract
             var remaining = cart.Items.Where(item => !selected.Contains(item.Id)).ToList();
             if (remaining.Count > 0)
             {
-                remainingCart = CartEntity.Create(cart.UserId);
+                remainingCart = CartEntity.Create(userId);
                 foreach (var item in remaining)
                 {
                     remainingCart.AddItem(item.ProductVariantId, item.ProductName, item.Sku, item.UnitPrice, item.Quantity);
@@ -61,7 +61,7 @@ public class CartContract : ICartContract
         }
     }
 
-    private static CartSnapshot ToSnapshot(CartEntity cart)
+    private static CartSnapshot ToSnapshot(CartEntity cart, long userId)
     {
         var items = cart.Items
             .OrderBy(item => item.Id)
@@ -74,6 +74,6 @@ public class CartContract : ICartContract
                 item.Quantity))
             .ToList();
 
-        return new CartSnapshot(cart.Id, cart.UserId, items);
+        return new CartSnapshot(cart.Id, userId, items);
     }
 }

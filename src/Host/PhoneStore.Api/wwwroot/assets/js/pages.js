@@ -563,11 +563,6 @@ const Pages = (() => {
             UI.toast('Vui lòng chọn phiên bản sản phẩm.', 'error');
             return false;
         }
-        if (!Api.isAuthenticated()) {
-            UI.toast('Vui lòng đăng nhập để thêm vào giỏ hàng.', 'error');
-            App.openQuickLogin();
-            return false;
-        }
         try {
             await Api.cart.addItem(variant.id, quantity);
             await App.refreshCartBadge();
@@ -600,16 +595,6 @@ const Pages = (() => {
     }
 
     async function cart() {
-        if (!Api.isAuthenticated()) {
-            UI.render(`
-                <div class="container">
-                    ${UI.emptyState('🛒', 'Bạn chưa đăng nhập', 'Đăng nhập để xem giỏ hàng của bạn.',
-                        '<button class="btn btn--primary" id="btn-login-redirect">Đăng nhập</button>')}
-                </div>`);
-            document.getElementById('btn-login-redirect').addEventListener('click', () => App.openQuickLogin());
-            return;
-        }
-
         UI.loading('Đang tải giỏ hàng...');
         const cartData = await Api.cart.get();
 

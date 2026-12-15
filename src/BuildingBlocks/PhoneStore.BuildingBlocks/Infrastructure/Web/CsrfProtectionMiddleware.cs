@@ -92,7 +92,8 @@ public class CsrfProtectionMiddleware
     private static bool RequiresCsrfToken(PathString path)
     {
         return path.StartsWithSegments("/api/v1/auth/refresh", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWithSegments("/api/v1/auth/logout", StringComparison.OrdinalIgnoreCase);
+            || path.StartsWithSegments("/api/v1/auth/logout", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/v1/cart/guest/items", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task WriteCsrfErrorAsync(HttpContext context, string message)

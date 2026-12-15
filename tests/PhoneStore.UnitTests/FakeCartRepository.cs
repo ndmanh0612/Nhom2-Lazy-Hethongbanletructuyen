@@ -19,6 +19,12 @@ internal sealed class FakeCartRepository : ICartRepository
         return Task.FromResult(_carts.FirstOrDefault(cart => cart.UserId == userId && cart.Status == CartStatus.ACTIVE));
     }
 
+    public Task<CartEntity?> GetCartByGuestKeyAsync(string key, CancellationToken ct) =>
+        Task.FromResult(_carts.SingleOrDefault(cart => cart.GuestKey == key));
+
+    public Task<T> InTransactionAsync<T>(IReadOnlyList<string> lockKeys, Func<Task<T>> operation, CancellationToken ct) =>
+        operation();
+
     public Task<CartEntity?> GetByIdAsync(long cartId, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_carts.FirstOrDefault(cart => cart.Id == cartId));
