@@ -28,7 +28,7 @@ public static class PersistenceRegistration
         services.AddDbContext<T>((provider, options) =>
         {
             options.UseNpgsql(provider.GetRequiredService<DbConnection>(),
-                postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", schema));
+                postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", schema).CommandTimeout(15));
             if (audit && schema is "identity" or "catalog" or "ordering")
                 options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>());
         });

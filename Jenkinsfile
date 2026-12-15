@@ -37,25 +37,30 @@ pipeline {
             }
         }
 
-        stage('Run Unit & Architecture Tests') {
+        stage('Run Unit, Architecture & Integration Tests') {
             steps {
-                echo '=== Running Unit and Architecture Tests ==='
+                echo '=== Running Unit, Architecture and Integration Tests ==='
                 bat "dotnet test tests/PhoneStore.UnitTests/PhoneStore.UnitTests.csproj --configuration ${CONFIGURATION} --no-build --logger trx;LogFileName=unit-tests.trx"
                 bat "dotnet test tests/PhoneStore.ArchitectureTests/PhoneStore.ArchitectureTests.csproj --configuration ${CONFIGURATION} --no-build --logger trx;LogFileName=arch-tests.trx"
+                bat "dotnet test tests/PhoneStore.IntegrationTests/PhoneStore.IntegrationTests.csproj --configuration ${CONFIGURATION} --no-build --logger trx;LogFileName=integration-tests.trx"
             }
         }
 
         stage('Docker Build') {
             steps {
                 echo '=== Building Multi-stage Docker Image ==='
-                bat "docker build -f docker/Dockerfile.api -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ."
+                bat "docker build -f docker/Dockerfile.api -t ${IMAGE_NAME}:${IMAGE_TAG} ."
             }
         }
 
-        stage('Deploy Staging') {
+        stage('Deploy Staging & Health Check') {
             steps {
-                echo '=== Deploying via Docker Compose ==='
-                bat 'docker compose -f docker/docker-compose.prod.yml up -d'
+                echo '=== Deploying via Docker Compose with tag ${IMAGE_TAG} ==='
+                bat """
+                    set IMAGE_TAG=${IMAGE_TAG}
+                    docker compose -f docker/docker-compose.prod.yml --env-file docker/env.prod up -d --no-build
+                    powershell -Command "Start-Sleep -Seconds 10; try { \$r = Invoke-WebRequest -Uri 'http://localhost/health/ready' -UseBasicParsing -TimeoutSec 10; if (\$r.StatusCode -ne 200) { exit 1 } } catch { exit 1 }"
+                """
             }
         }
     }
