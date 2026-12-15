@@ -156,18 +156,46 @@ const Api = (() => {
         }
     }
 
+    let pendingGuestCart = Promise.resolve();
+
+    function guestCartRequest(operation) {
+        const result = pendingGuestCart.then(operation);
+        pendingGuestCart = result.catch(() => {});
+        return result;
+    }
+
+    async function mergeGuestCart(user) {
+        if (user.role !== 'CUSTOMER') return;
+        const revision = sessionRevision;
+        await pendingGuestCart;
+        if (revision !== sessionRevision) return;
+
+        try {
+            const notices = await request('/cart/merge-guest', { method: 'POST' });
+            if (revision === sessionRevision)
+                document.dispatchEvent(new CustomEvent('phonestore:cart-merge-notice', { detail: Array.isArray(notices) ? notices : [] }));
+        } catch (error) {
+            if (revision !== sessionRevision) return;
+            document.dispatchEvent(new CustomEvent('phonestore:cart-merge-notice', {
+                detail: ['Giỏ khách chưa được nhập vào tài khoản. ' + error.message]
+            }));
+        }
+    }
+
     /* ---------------- Identity (FR-01 → FR-03) ---------------- */
 
     const auth = {
         async login(email, password) {
             const data = await request('/auth/login', { method: 'POST', body: { email, password } });
             setSession(data.accessToken, { id: data.userId, email: data.email, fullName: data.fullName, role: data.role });
+            await mergeGuestCart(data);
             return data;
         },
 
         async register(payload) {
             const data = await request('/auth/register', { method: 'POST', body: payload });
             setSession(data.accessToken, { id: data.userId, email: data.email, fullName: data.fullName, role: data.role });
+            await mergeGuestCart(data);
             return data;
         },
 
@@ -241,21 +269,29 @@ const Api = (() => {
 
     /* ---------------- Cart (FR-06) ---------------- */
 
+    function cartMutation(path, options) {
+        if (isAuthenticated()) return request('/cart' + path, options);
+        return guestCartRequest(async () => {
+            await request('/cart/guest');
+            return request('/cart/guest' + path, options);
+        });
+    }
+
     const cart = {
         async get() {
-            return request('/cart');
+            return isAuthenticated() ? request('/cart') : guestCartRequest(() => request('/cart/guest'));
         },
 
         async addItem(productVariantId, quantity = 1) {
-            return request('/cart/items', { method: 'POST', body: { productVariantId, quantity } });
+            return cartMutation('/items', { method: 'POST', body: { productVariantId, quantity } });
         },
 
         async updateItem(cartItemId, quantity) {
-            return request(`/cart/items/${cartItemId}`, { method: 'PUT', body: { quantity } });
+            return cartMutation(`/items/${cartItemId}`, { method: 'PUT', body: { quantity } });
         },
 
         async removeItem(cartItemId) {
-            return request(`/cart/items/${cartItemId}`, { method: 'DELETE' });
+            return cartMutation(`/items/${cartItemId}`, { method: 'DELETE' });
         }
     };
 

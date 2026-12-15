@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
@@ -71,6 +72,19 @@ public class CartController : ControllerBase
         var userId = RequireUserId();
         var result = await _cartService.RemoveItemAsync(userId, cartItemId, cancellationToken);
         return Ok(ApiResponse<CartDto>.Ok(result.Value, "Đã xóa sản phẩm khỏi giỏ hàng."));
+    }
+
+    [HttpPost("merge-guest")]
+    public async Task<IActionResult> MergeGuest([FromServices] IDataProtectionProvider protection, CancellationToken ct)
+    {
+        var guest = new GuestCartCookie(HttpContext, protection);
+        var key = guest.Read();
+        if (key is null)
+            return Ok(ApiResponse<IReadOnlyList<string>>.Ok([]));
+
+        var notices = await _cartService.MergeGuestAsync(RequireUserId(), key, ct);
+        guest.Delete();
+        return Ok(ApiResponse<IReadOnlyList<string>>.Ok(notices));
     }
 
     private long RequireUserId()

@@ -143,7 +143,8 @@ public class SecurityAuditAndTransactionsTests(PhoneStoreApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider;
         var cartDatabase = services.GetRequiredService<CartDbContext>();
-        var userId = await cartDatabase.Carts.Where(x => x.Id == cartId).Select(x => x.UserId).SingleAsync();
+        var userId = await cartDatabase.Carts.Where(x => x.Id == cartId).Select(x => x.UserId).SingleAsync()
+            ?? throw new InvalidOperationException("Expected an authenticated customer's cart.");
         var inventory = services.GetRequiredService<InventoryDbContext>();
         var before = await inventory.ProductStocks.AsNoTracking().Where(x => x.ProductVariantId == variantId).Select(x => x.StockQuantity).SingleAsync();
         var service = new OrderService(services.GetRequiredService<IOrderRepository>(),

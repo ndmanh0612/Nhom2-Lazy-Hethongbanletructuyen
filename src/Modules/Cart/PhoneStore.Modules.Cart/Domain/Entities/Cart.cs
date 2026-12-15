@@ -8,7 +8,8 @@ public class Cart : AggregateRoot<long>
 {
     public const int MaxItemsPerCart = 50;
 
-    public long UserId { get; private set; }
+    public long? UserId { get; private set; }
+    public string? GuestKey { get; private set; }
     public CartStatus Status { get; private set; } = CartStatus.ACTIVE;
 
     private readonly List<CartItem> _items = [];
@@ -34,6 +35,13 @@ public class Cart : AggregateRoot<long>
             UpdatedAt = DateTimeOffset.UtcNow
         };
     }
+
+    public static Cart CreateGuest(string key) => new()
+    {
+        GuestKey = key,
+        CreatedAt = DateTimeOffset.UtcNow,
+        UpdatedAt = DateTimeOffset.UtcNow
+    };
 
     public CartItem AddItem(long productVariantId, string productName, string sku, long unitPrice, int quantity)
     {

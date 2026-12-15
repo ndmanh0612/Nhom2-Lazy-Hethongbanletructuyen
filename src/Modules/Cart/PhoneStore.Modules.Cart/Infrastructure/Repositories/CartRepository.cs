@@ -27,6 +27,24 @@ public class CartRepository : ICartRepository
             .FirstOrDefaultAsync(cart => cart.UserId == userId && cart.Status == CartStatus.ACTIVE, cancellationToken);
     }
 
+    public Task<CartEntity?> GetCartByGuestKeyAsync(string key, CancellationToken ct) =>
+        _dbContext.Carts.Include(cart => cart.Items).SingleOrDefaultAsync(cart => cart.GuestKey == key, ct);
+
+    public async Task<T> InTransactionAsync<T>(IReadOnlyList<string> lockKeys, Func<Task<T>> operation, CancellationToken ct)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        // Serialize even when the cart has not been created yet. The locks release with the transaction.
+        foreach (var key in lockKeys)
+        {
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        }
+
+        var result = await operation();
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
     public Task<CartEntity?> GetByIdAsync(long cartId, CancellationToken cancellationToken = default)
     {
         return _dbContext.Carts

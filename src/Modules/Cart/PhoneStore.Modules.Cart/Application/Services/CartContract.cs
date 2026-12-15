@@ -24,7 +24,7 @@ public class CartContract : ICartContract
             return null;
         }
 
-        return ToSnapshot(cart);
+        return ToSnapshot(cart, userId);
     }
 
     public async Task MarkAsConvertedAsync(long cartId, CancellationToken cancellationToken = default)
@@ -39,7 +39,7 @@ public class CartContract : ICartContract
         await _cartRepository.SaveChangesAsync(cancellationToken);
     }
 
-    private static CartSnapshot ToSnapshot(CartEntity cart)
+    private static CartSnapshot ToSnapshot(CartEntity cart, long userId)
     {
         var items = cart.Items
             .OrderBy(item => item.Id)
@@ -52,6 +52,6 @@ public class CartContract : ICartContract
                 item.Quantity))
             .ToList();
 
-        return new CartSnapshot(cart.Id, cart.UserId, items);
+        return new CartSnapshot(cart.Id, userId, items);
     }
 }

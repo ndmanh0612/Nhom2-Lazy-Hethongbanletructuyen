@@ -197,27 +197,31 @@ const App = (() => {
         }
     }
 
+    let cartBadgeRevision = 0;
+
     async function refreshCartBadge() {
+        const revision = ++cartBadgeRevision;
         const badge = document.getElementById('cart-count');
         const totalLabel = document.getElementById('cart-total');
         if (!badge || !totalLabel) return;
 
-        if (!Api.isAuthenticated()) {
-            badge.hidden = true;
-            totalLabel.textContent = '0 đ';
-            return;
-        }
-
         try {
             const cart = await Api.cart.get();
+            if (revision !== cartBadgeRevision) return;
             badge.textContent = cart.totalQuantity || 0;
             badge.hidden = !cart.totalQuantity;
             totalLabel.textContent = UI.formatCurrency(cart.subtotal || 0);
         } catch {
+            if (revision !== cartBadgeRevision) return;
             badge.hidden = true;
             totalLabel.textContent = '0 đ';
         }
     }
+
+    document.addEventListener('phonestore:cart-merge-notice', event => {
+        if (event.detail.length) UI.toast(event.detail.join(' '), 'error');
+        refreshCartBadge();
+    });
 
     function syncAuthUi() {
         const user = Api.getUser();

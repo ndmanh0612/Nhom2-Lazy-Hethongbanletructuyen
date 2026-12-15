@@ -87,6 +87,21 @@ test('logout does not refresh a failed logout request and clears local state', a
     assert.equal(api.getUser(), null);
 });
 
+test('successful customer login merges the guest cart using the new session', async () => {
+    const requests = [];
+    const api = client(async (url, options) => {
+        requests.push({ url, token: options.headers.Authorization });
+        return url.endsWith('/auth/login') ? refreshed() : response(200, { data: [] });
+    }, null);
+
+    await api.auth.login('a@example.com', 'Pass@123');
+
+    assert.deepEqual(requests, [
+        { url: '/api/v1/auth/login', token: undefined },
+        { url: '/api/v1/cart/merge-guest', token: 'Bearer new' }
+    ]);
+});
+
 test('password change clears the local session only after success', async () => {
     const good = client(async () => response(200, { success: true }));
     await good.auth.changePassword('Old@123', 'New@1234');

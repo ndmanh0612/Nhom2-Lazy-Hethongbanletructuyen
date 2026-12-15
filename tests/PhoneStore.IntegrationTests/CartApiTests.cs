@@ -56,6 +56,90 @@ public class CartApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Guest_carts_are_isolated_and_can_be_loaded_updated_and_removed()
+    {
+        var variant = await GetFirstVariantAsync();
+        using var browser = _factory.CreateClient();
+        var cookies = await StartGuestSessionAsync(browser);
+        using var otherBrowser = _factory.CreateClient();
+        var otherCookies = await StartGuestSessionAsync(otherBrowser);
+
+        using var added = await SendGuestAsync(browser, cookies, HttpMethod.Post, "/items",
+            new { productVariantId = variant.Id, quantity = 2 });
+        added.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var reloaded = await SendGuestAsync(browser, cookies, HttpMethod.Get, "");
+        var payload = await reloaded.Content.ReadFromJsonAsync<JsonElement>();
+        var itemId = payload.GetProperty("data").GetProperty("items")[0].GetProperty("id").GetInt64();
+
+        using var forbidden = await SendGuestAsync(otherBrowser, otherCookies, HttpMethod.Put, $"/items/{itemId}", new { quantity = 3 });
+        forbidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var updated = await SendGuestAsync(browser, cookies, HttpMethod.Put, $"/items/{itemId}", new { quantity = 3 });
+        updated.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedPayload = await updated.Content.ReadFromJsonAsync<JsonElement>();
+        updatedPayload.GetProperty("data").GetProperty("totalQuantity").GetInt32().Should().Be(3);
+        using var removed = await SendGuestAsync(browser, cookies, HttpMethod.Delete, $"/items/{itemId}");
+        removed.StatusCode.Should().Be(HttpStatusCode.OK);
+        var removedPayload = await removed.Content.ReadFromJsonAsync<JsonElement>();
+        removedPayload.GetProperty("data").GetProperty("items").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Concurrent_guest_merges_preserve_the_account_cart_and_cap_the_quantity_once()
+    {
+        var variant = await GetFirstVariantAsync();
+        using var browser = _factory.CreateClient();
+        var cookies = await StartGuestSessionAsync(browser);
+        using var guestAdded = await SendGuestAsync(browser, cookies, HttpMethod.Post, "/items",
+            new { productVariantId = variant.Id, quantity = 6 });
+        guestAdded.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var customerAdded = await _client.PostAsJsonAsync("/api/v1/cart/items",
+            new { productVariantId = variant.Id, quantity = 6 }, Json);
+        customerAdded.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        async Task<int> MergeAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/cart/merge-guest");
+            request.Headers.TryAddWithoutValidation("Cookie", cookies.Cart);
+            using var response = await _client.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return payload.GetProperty("data").GetArrayLength();
+        }
+
+        var notices = await Task.WhenAll(MergeAsync(), MergeAsync());
+        notices.Should().BeEquivalentTo(new[] { 1, 0 });
+        (await MergeAsync()).Should().Be(0);
+        var cart = await _client.GetFromJsonAsync<JsonElement>("/api/v1/cart", Json);
+        cart.GetProperty("data").GetProperty("totalQuantity").GetInt32().Should().Be(10);
+        using var guestReloaded = await SendGuestAsync(browser, cookies, HttpMethod.Get, "");
+        var guest = await guestReloaded.Content.ReadFromJsonAsync<JsonElement>();
+        guest.GetProperty("data").GetProperty("items").GetArrayLength().Should().Be(0);
+    }
+
+    private static async Task<(string Cart, string Csrf)> StartGuestSessionAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync("/api/v1/cart/guest");
+        response.EnsureSuccessStatusCode();
+        var cookies = response.Headers.GetValues("Set-Cookie").ToArray();
+        var cart = cookies.Single(value => value.StartsWith("phonestore_guest_cart=", StringComparison.Ordinal));
+        cart.ToLowerInvariant().Should().Contain("httponly");
+        var csrf = cookies.Single(value => value.StartsWith("phonestore_csrf=", StringComparison.Ordinal));
+        return (cart.Split(';')[0], csrf.Split(';')[0]);
+    }
+
+    private static async Task<HttpResponseMessage> SendGuestAsync(HttpClient client, (string Cart, string Csrf) cookies,
+        HttpMethod method, string suffix, object? body = null)
+    {
+        using var request = new HttpRequestMessage(method, "/api/v1/cart/guest" + suffix);
+        request.Headers.TryAddWithoutValidation("Cookie", $"{cookies.Cart}; {cookies.Csrf}");
+        request.Headers.Add("X-CSRF-TOKEN", cookies.Csrf.Split('=', 2)[1]);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        return await client.SendAsync(request);
+    }
+
+    [Fact]
     public async Task Adding_same_variant_twice_merges_into_one_line()
     {
         var variant = await GetFirstVariantAsync();
