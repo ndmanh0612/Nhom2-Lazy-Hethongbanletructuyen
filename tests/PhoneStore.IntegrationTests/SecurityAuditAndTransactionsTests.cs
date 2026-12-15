@@ -72,9 +72,10 @@ public class SecurityAuditAndTransactionsTests(PhoneStoreApiFactory factory)
         });
         created.StatusCode.Should().Be(HttpStatusCode.Created);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt64();
+        // Reset trước khi nâng quyền: không được reset mật khẩu của quản trị viên khác (identity hardening).
+        (await admin.PostAsJsonAsync($"/api/v1/admin/staff/{id}/reset-password", new { newPassword = "Reset@123" })).StatusCode.Should().Be(HttpStatusCode.OK);
         (await admin.PatchAsJsonAsync($"/api/v1/admin/staff/{id}/role", new { role = "ADMIN" })).StatusCode.Should().Be(HttpStatusCode.OK);
         (await admin.PatchAsJsonAsync($"/api/v1/admin/staff/{id}/lock", new { isLocked = true })).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await admin.PostAsJsonAsync($"/api/v1/admin/staff/{id}/reset-password", new { newPassword = "Reset@123" })).StatusCode.Should().Be(HttpStatusCode.OK);
         using var scope = factory.Services.CreateScope();
         var logs = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().AuditLogs.Where(x => x.EntityId == id.ToString() && x.EntityType == "users").ToListAsync();
         logs.Select(x => x.Action).Should().Contain(["UserRoleChanged", "UserLockChanged", "UserPasswordChanged"]);

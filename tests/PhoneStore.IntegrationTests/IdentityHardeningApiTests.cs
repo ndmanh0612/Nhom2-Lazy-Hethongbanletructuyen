@@ -106,19 +106,27 @@ public class IdentityHardeningApiTests(PhoneStoreApiFactory factory) : IClassFix
     [Fact]
     public async Task Production_issues_secure_cookies_and_fifteen_minute_access_token()
     {
+        // Khởi động host Development trước để seeder tạo tài khoản mẫu: seeder bỏ qua nếu bảng users đã có dữ liệu,
+        // nên nếu test này chạy đầu tiên thì user đăng ký bên dưới sẽ làm các test khác mất admin mẫu.
+        factory.CreateClient().Dispose();
         using var production = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Production"));
         const string signingKeyVariable = "Authentication__SigningKey";
         var previousSigningKey = Environment.GetEnvironmentVariable(signingKeyVariable);
+        // DefaultCredentialGuard khoá tài khoản mẫu khi chạy Production; giữ admin mẫu cho các test khác dùng chung DB.
+        const string demoAccountsVariable = "Security__AllowDemoAccounts";
+        var previousDemoAccounts = Environment.GetEnvironmentVariable(demoAccountsVariable);
         HttpClient productionClient;
         try
         {
             // The host reads the signing key before WebApplicationFactory applies app configuration callbacks.
             Environment.SetEnvironmentVariable(signingKeyVariable, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+            Environment.SetEnvironmentVariable(demoAccountsVariable, "true");
             productionClient = production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
         }
         finally
         {
             Environment.SetEnvironmentVariable(signingKeyVariable, previousSigningKey);
+            Environment.SetEnvironmentVariable(demoAccountsVariable, previousDemoAccounts);
         }
 
         using var client = productionClient;

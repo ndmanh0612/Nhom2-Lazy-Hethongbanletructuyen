@@ -21,6 +21,9 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     private readonly string _adminConnectionString;
     private readonly string _testConnectionString;
 
+    /// <summary>Chuỗi kết nối DB test (đủ mật khẩu) cho test cần tự tạo DbContext riêng.</summary>
+    public string TestConnectionString => _testConnectionString;
+
     public PhoneStoreApiFactory()
     {
         _databaseName = $"phonestore_test_{Guid.NewGuid():N}";

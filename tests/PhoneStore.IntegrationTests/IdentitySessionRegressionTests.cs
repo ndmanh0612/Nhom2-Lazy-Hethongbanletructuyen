@@ -47,7 +47,7 @@ public class IdentitySessionRegressionTests
         var sid = await db.RefreshTokens.Where(token => token.UserId == userId).Select(token => token.TokenHash).SingleAsync();
         var pause = new PauseFirstRead();
         await using var reader = new IdentityDbContext(new DbContextOptionsBuilder<IdentityDbContext>()
-            .UseNpgsql(db.Database.GetConnectionString()).AddInterceptors(pause).Options);
+            .UseNpgsql(_factory.TestConnectionString).AddInterceptors(pause).Options);
         var store = new RefreshTokenStore(reader, scope.ServiceProvider.GetRequiredService<SessionValidationCache>(),
             scope.ServiceProvider.GetRequiredService<TimeProvider>());
 
