@@ -313,7 +313,13 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
     width: 16px; height: 16px; padding: 0; border: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--brand);
 }
 .field input:not([type="checkbox"]):not([type="radio"]):focus, .field select:focus, .field textarea:focus { border-color: var(--brand); }
-.field__error { color: #d93a3a; font-size: 12px; }
+.field__error { color: #b42318; font-size: 12px; }
+.field :is(input, textarea, select)[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]) {
+    border-bottom: 2px solid #b42318;
+}
+.field input:is([type="checkbox"], [type="radio"])[aria-invalid="true"] {
+    outline: 2px solid #b42318;
+}
 .field__hint { font-size: 12px; color: var(--ink-soft); }
 .form__grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .form__error { background: #fdecec; color: #b32b2b; border-radius: 7px; padding: 10px 12px; font-size: 13px; }

@@ -537,6 +537,96 @@ const UI = (() => {
 
     /* ---------------- Address helper ---------------- */
 
+    function bindFormValidation(form, summary = form.querySelector('.form__error'), validate = input => input.validationMessage) {
+        const messages = new Map();
+        const inputs = [...form.elements].filter(input => input.name && input.closest('.field'));
+        const slots = [...form.querySelectorAll('[data-error-for]')];
+
+        function setField(input, message) {
+            let box = messages.get(input);
+            if (!box && message) {
+                box = slots.find(slot => slot.dataset.errorFor === input.name);
+                if (!box) {
+                    box = document.createElement('span');
+                    box.className = 'field__error';
+                    input.closest('.field').append(box);
+                }
+                box.id ||= form.id + '-' + input.name + '-validation';
+                box.setAttribute('aria-live', 'polite');
+                messages.set(input, box);
+            }
+            if (!box) return;
+
+            box.textContent = message;
+            box.hidden = !message;
+            const descriptions = new Set((input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+            if (message) {
+                descriptions.add(box.id);
+                input.setAttribute('aria-invalid', 'true');
+            } else {
+                descriptions.delete(box.id);
+                input.removeAttribute('aria-invalid');
+            }
+            if (descriptions.size) input.setAttribute('aria-describedby', [...descriptions].join(' '));
+            else input.removeAttribute('aria-describedby');
+        }
+
+        function showSummary(message) {
+            if (!summary) {
+                if (message) toast(message, 'error');
+                return;
+            }
+            summary.setAttribute('role', 'status');
+            summary.textContent = message;
+            summary.hidden = !message;
+        }
+
+        function clear() {
+            for (const input of messages.keys()) setField(input, '');
+            showSummary('');
+        }
+
+        form.addEventListener('invalid', event => {
+            const input = event.target;
+            if (!inputs.includes(input)) return;
+            event.preventDefault();
+            showSummary('');
+            setField(input, input.validationMessage);
+            if (form.querySelector(':invalid') === input) input.focus();
+        }, true);
+
+        form.addEventListener('input', event => {
+            const input = event.target;
+            if (messages.has(input)) setField(input, validate(input) || '');
+            showSummary('');
+        });
+        form.addEventListener('reset', clear);
+        form.addEventListener('submit', clear);
+
+        return {
+            clear,
+            setField,
+            showApiError(error) {
+                const unmatched = [];
+                let firstInvalid;
+                for (const [name, value] of Object.entries(error.fieldErrors || {})) {
+                    const input = inputs.find(field => field.name.toLowerCase() === name.toLowerCase());
+                    const message = (Array.isArray(value) ? value : [value]).join(' ');
+                    if (input && message) {
+                        setField(input, message);
+                        firstInvalid ||= input;
+                    } else if (message) {
+                        unmatched.push(message);
+                    }
+                }
+                showSummary(!firstInvalid || unmatched.length
+                    ? [error.message || 'Đã có lỗi xảy ra.', ...unmatched].join(' ')
+                    : '');
+                firstInvalid?.focus();
+            }
+        };
+    }
+
     async function pickAddress(addresses, onPick) {
         if (!addresses || addresses.length === 0) {
             onPick(null);
@@ -637,6 +727,7 @@ const UI = (() => {
         brandStrip,
         openModal,
         closeModal,
+        bindFormValidation,
         pickAddress,
         prompt
     };

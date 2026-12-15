@@ -811,9 +811,9 @@ const Pages = (() => {
             });
         }
 
+        const checkoutValidation = UI.bindFormValidation(document.getElementById('checkout-form'));
         document.getElementById('checkout-form').addEventListener('submit', async event => {
             event.preventDefault();
-            const errorBox = document.getElementById('checkout-error');
             const form = event.target;
             const submitButton = form.querySelector('button[type="submit"]');
             submitButton.disabled = true;
@@ -832,8 +832,7 @@ const Pages = (() => {
                 UI.toast('Đặt hàng thành công!', 'success');
                 window.location.hash = `#/don-hang/${created.id}`;
             } catch (error) {
-                errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                checkoutValidation.showApiError(error);
                 submitButton.disabled = false;
             }
         });
@@ -1203,6 +1202,7 @@ const Pages = (() => {
                                     <label class="field"><span class="field__label">Số điện thoại *</span><input name="receiverPhone" required></label>
                                 </div>
                                 <label class="field"><span class="field__label">Địa chỉ *</span><textarea name="addressText" rows="2" required></textarea></label>
+                                <div class="form__error" hidden></div>
                                 <button class="btn btn--primary" type="submit" style="align-self:flex-start">Thêm địa chỉ</button>
                             </form>
                         </div>
@@ -1254,7 +1254,9 @@ const Pages = (() => {
             }
         });
 
-        document.getElementById('address-form').addEventListener('submit', async event => {
+        const addressForm = document.getElementById('address-form');
+        const addressValidation = UI.bindFormValidation(addressForm);
+        addressForm.addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
             try {
@@ -1266,7 +1268,7 @@ const Pages = (() => {
                 UI.toast('Thêm địa chỉ thành công.', 'success');
                 account();
             } catch (error) {
-                UI.toast(error.message, 'error');
+                addressValidation.showApiError(error);
             }
         });
 
@@ -1630,10 +1632,10 @@ const Pages = (() => {
 
         addPasswordToggles(document.getElementById('login-form'));
 
+        const loginValidation = UI.bindFormValidation(document.getElementById('login-form'));
         document.getElementById('login-form').addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
-            const errorBox = document.getElementById('login-error');
             const button = form.querySelector('button[type="submit"]');
             button.disabled = true;
             try {
@@ -1641,8 +1643,7 @@ const Pages = (() => {
                 UI.toast('Đăng nhập thành công.', 'success');
                 window.location.hash = App.afterLoginHash();
             } catch (error) {
-                errorBox.hidden = false;
-                errorBox.textContent = formatAuthError(error);
+                loginValidation.showApiError(error);
                 button.disabled = false;
             }
         });
@@ -1911,12 +1912,8 @@ const Pages = (() => {
         addPasswordToggles(form);
 
         const names = ['fullName', 'email', 'phone', 'password', 'confirmPassword', 'agree'];
-        const showError = (name, message) => {
-            const box = form.querySelector(`[data-error-for="${name}"]`);
-            box.hidden = !message;
-            box.textContent = message;
-            form[name].setAttribute('aria-invalid', message ? 'true' : 'false');
-        };
+        const registrationValidation = UI.bindFormValidation(form, undefined, input => validateRegisterField(input.name, form));
+        const showError = (name, message) => registrationValidation.setField(form.elements.namedItem(name), message);
         names.forEach(name => {
             const input = form[name];
             input.addEventListener('blur', () => { if (name !== 'agree') showError(name, validateRegisterField(name, form)); });
@@ -1927,8 +1924,6 @@ const Pages = (() => {
 
         form.addEventListener('submit', async event => {
             event.preventDefault();
-            const errorBox = document.getElementById('register-error');
-            errorBox.hidden = true;
             let firstInvalid = null;
             names.forEach(name => {
                 const message = validateRegisterField(name, form);
@@ -1949,8 +1944,7 @@ const Pages = (() => {
                 UI.toast('Đăng ký tài khoản thành công.', 'success');
                 window.location.hash = App.afterLoginHash();
             } catch (error) {
-                errorBox.hidden = false;
-                errorBox.textContent = formatAuthError(error);
+                registrationValidation.showApiError(error);
                 button.disabled = false;
             }
         });
