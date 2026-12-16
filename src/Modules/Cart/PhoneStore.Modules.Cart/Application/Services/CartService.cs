@@ -64,7 +64,9 @@ public class CartService : ICartService
                 return Result.Success(ToDto(await GetOrCreateActiveCartAsync(owner, ct)));
 
             var guest = await _cartRepository.GetCartByGuestKeyAsync(owner.GuestKey!, ct);
-            return Result.Success(ToDto(guest?.Status == CartStatus.ACTIVE ? guest : CartEntity.CreateGuest(owner.GuestKey!)));
+            if (guest is not null && guest.Status != CartStatus.ACTIVE)
+                throw new ConflictException("Giỏ khách đã được hợp nhất.", "GUEST_CART_MERGED");
+            return Result.Success(ToDto(guest ?? CartEntity.CreateGuest(owner.GuestKey!)));
         }, ct);
 
     public Task<Result<CartDto>> AddItemAsync(CartOwner owner, AddToCartRequest request, CancellationToken ct) =>

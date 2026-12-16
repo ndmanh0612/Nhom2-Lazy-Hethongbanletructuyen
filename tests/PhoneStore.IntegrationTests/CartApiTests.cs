@@ -115,6 +115,14 @@ public class CartApiTests : IAsyncLifetime
         using var guestReloaded = await SendGuestAsync(browser, cookies, HttpMethod.Get, "");
         var guest = await guestReloaded.Content.ReadFromJsonAsync<JsonElement>();
         guest.GetProperty("data").GetProperty("items").GetArrayLength().Should().Be(0);
+        var rotated = guestReloaded.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith("phonestore_guest_cart=")).Split(';')[0];
+        rotated.Should().NotBe(cookies.Cart);
+        using var resumed = await SendGuestAsync(browser, (rotated, cookies.Csrf), HttpMethod.Post, "/items",
+            new { productVariantId = variant.Id, quantity = 1 });
+        resumed.StatusCode.Should().Be(HttpStatusCode.OK);
+        var unchanged = await _client.GetFromJsonAsync<JsonElement>("/api/v1/cart", Json);
+        unchanged.GetProperty("data").GetProperty("totalQuantity").GetInt32().Should().Be(10);
     }
 
     private static async Task<(string Cart, string Csrf)> StartGuestSessionAsync(HttpClient client)

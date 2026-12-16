@@ -21,7 +21,18 @@ public sealed class GuestCartController(ICartService service, IDataProtectionPro
         var cookie = new GuestCartCookie(HttpContext, protection);
         var key = cookie.Read() ?? cookie.Create();
         CsrfTokenProvider.GetOrCreate(HttpContext);
-        return Ok(ApiResponse<CartDto>.Ok((await service.GetCartAsync(CartOwner.Guest(key), ct)).Value));
+        CartDto cart;
+        try
+        {
+            cart = (await service.GetCartAsync(CartOwner.Guest(key), ct)).Value;
+        }
+        catch (ConflictException exception) when (exception.Code == "GUEST_CART_MERGED")
+        {
+            // A replayed consumed cookie must start a new isolated cart.
+            key = cookie.Create();
+            cart = (await service.GetCartAsync(CartOwner.Guest(key), ct)).Value;
+        }
+        return Ok(ApiResponse<CartDto>.Ok(cart));
     }
 
     [HttpPost("items")]
