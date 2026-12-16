@@ -27,6 +27,11 @@ public class AppExceptionMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The client disconnected; do not log a server failure or write an error body.
+            if (!context.Response.HasStarted) context.Response.StatusCode = 499;
+        }
         catch (AppException exception)
         {
             _logger.LogWarning(exception, "AppException: {Code}", exception.Code);
