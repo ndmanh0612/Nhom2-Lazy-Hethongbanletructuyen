@@ -17,6 +17,7 @@ public static class IdentityModuleRegistration
         services.AddPhoneStoreDbContext<IdentityDbContext>(IdentityDbContext.Schema);
 
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
+        services.AddIdentityRateLimiting(configuration);
 
         // N2LHTBLTT-9: Phát JWT + lưu refresh token trong schema identity.
         services.AddSingleton(TimeProvider.System);
@@ -28,7 +29,13 @@ public static class IdentityModuleRegistration
         services.Configure<PasswordResetSmtpOptions>(configuration.GetSection(PasswordResetSmtpOptions.SectionName));
         services.AddScoped<IPasswordResetEmailSender, SmtpPasswordResetEmailSender>();
 
-        services.AddScoped<IIdentityService, IdentityService>();
+        services.AddScoped<IdentityService>();
+        services.AddScoped<IIdentityService>(provider => provider.GetRequiredService<IdentityService>());
+        services.AddScoped<AccountRecoveryService>();
+        services.Configure<RecoveryOptions>(configuration.GetSection("Recovery"));
+        services.AddHttpClient("identity-sms").ConfigurePrimaryHttpMessageHandler(() =>
+            new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<IRecoveryDelivery, RecoveryDelivery>();
 
         return services;
     }

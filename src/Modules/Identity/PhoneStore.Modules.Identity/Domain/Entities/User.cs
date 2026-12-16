@@ -16,6 +16,7 @@ public class User : AggregateRoot<long>
     public bool IsActive { get; private set; } = true;
     public int FailedLoginCount { get; private set; }
     public DateTimeOffset? LockoutUntil { get; private set; }
+    public string? VerifiedPhone { get; private set; }
 
     private readonly List<Address> _addresses = [];
     public IReadOnlyCollection<Address> Addresses => _addresses.AsReadOnly();
@@ -65,7 +66,7 @@ public class User : AggregateRoot<long>
         UserRole role,
         string? phone = null)
     {
-        if (role == UserRole.CUSTOMER)
+        if (role is not (UserRole.STAFF or UserRole.ADMIN))
         {
             throw new ValidationException(
                 "role",
@@ -98,8 +99,10 @@ public class User : AggregateRoot<long>
 
     public void UpdateProfile(string fullName, string? phone)
     {
+        var normalizedPhone = NormalizePhone(phone);
+        if (!string.Equals(Phone, normalizedPhone, StringComparison.Ordinal)) VerifiedPhone = null;
         FullName = fullName.Trim();
-        Phone = NormalizePhone(phone);
+        Phone = normalizedPhone;
         Touch();
     }
 
@@ -136,6 +139,13 @@ public class User : AggregateRoot<long>
         LockoutUntil = null;
     }
 
+
+    public void VerifyPhone(string normalizedPhone)
+    {
+        VerifiedPhone = normalizedPhone;
+        Touch();
+    }
+
     public void SetActive(bool isActive)
     {
         IsActive = isActive;
@@ -148,7 +158,7 @@ public class User : AggregateRoot<long>
     /// </summary>
     public void ChangeRole(UserRole newRole)
     {
-        if (newRole == UserRole.CUSTOMER)
+        if (Role == UserRole.CUSTOMER || newRole is not (UserRole.STAFF or UserRole.ADMIN))
         {
             throw new ValidationException(
                 "role",

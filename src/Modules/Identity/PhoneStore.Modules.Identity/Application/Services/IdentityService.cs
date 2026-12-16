@@ -30,9 +30,11 @@ public interface IIdentityService
     Task<Result> ChangePasswordAsync(long userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<AddressDto>>> GetAddressesAsync(long userId, CancellationToken cancellationToken = default);
     Task<Result<AddressDto>> AddAddressAsync(long userId, CreateAddressRequest request, CancellationToken cancellationToken = default);
+    Task<Result<AddressDto>> UpdateAddressAsync(long userId, long addressId, UpdateAddressRequest request, CancellationToken cancellationToken = default);
+    Task<Result> DeleteAddressAsync(long userId, long addressId, CancellationToken cancellationToken = default);
 
     // FR-15 (N2LHTBLTT-16): Quản lý tài khoản nhân viên.
-    Task<Result<UserProfileDto>> CreateStaffAsync(CreateStaffRequest request, CancellationToken cancellationToken = default);
+    Task<Result<UserProfileDto>> CreateStaffAsync(CreateStaffRequest request, long actorId, CancellationToken cancellationToken = default);
     Task<Result<PagedResult<UserProfileDto>>> GetStaffAsync(StaffFilterQuery query, CancellationToken cancellationToken = default);
     Task<Result<UserProfileDto>> ChangeRoleAsync(long userId, ChangeRoleRequest request, long actorId, CancellationToken cancellationToken = default);
     Task<Result<UserProfileDto>> LockAccountAsync(long userId, LockAccountRequest request, long actorId, CancellationToken cancellationToken = default);
@@ -43,7 +45,7 @@ public interface IIdentityService
     Task<Result> ResetPasswordWithOtpAsync(ResetPasswordWithOtpRequest request, CancellationToken cancellationToken = default);
 }
 
-public class IdentityService : IIdentityService
+public partial class IdentityService : IIdentityService
 {
     private readonly IdentityDbContext _dbContext;
     private readonly IPasswordHasher _passwordHasher;
@@ -267,7 +269,8 @@ public class IdentityService : IIdentityService
 
     public async Task<Result<UserProfileDto>> UpdateProfileAsync(long userId, UpdateProfileRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await _dbContext.Users.FindAsync([userId], cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var user = await LockUserAsync(userId, cancellationToken);
         if (user == null)
         {
             throw new NotFoundException("Không tìm thấy người dùng.", "USER_NOT_FOUND");
@@ -276,6 +279,7 @@ public class IdentityService : IIdentityService
         await EnsurePhoneAvailableAsync(request.Phone, userId, cancellationToken);
 
         user.UpdateProfile(request.FullName, request.Phone);
+        await InvalidateChallengesAsync(userId, cancellationToken);
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
@@ -285,6 +289,7 @@ public class IdentityService : IIdentityService
         {
             throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
         }
+        await transaction.CommitAsync(cancellationToken);
 
         return Result.Success(ToProfileDto(user));
     }
@@ -315,6 +320,7 @@ public class IdentityService : IIdentityService
         // Đổi mật khẩu phải thu hồi mọi phiên đang mở (N2LHTBLTT-38).
         var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
+        await WriteAuditAsync(userId, userId, "PasswordChanged", null, cancellationToken);
         await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success();
     }
@@ -339,11 +345,31 @@ public class IdentityService : IIdentityService
         return Result.Success(new AddressDto(address.Id, address.UserId, address.ReceiverName, address.ReceiverPhone, address.AddressText, address.CreatedAt));
     }
 
+    public async Task<Result<AddressDto>> UpdateAddressAsync(long userId, long addressId, UpdateAddressRequest request, CancellationToken cancellationToken = default)
+    {
+        var address = await _dbContext.Addresses.SingleOrDefaultAsync(
+            a => a.Id == addressId && a.UserId == userId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy địa chỉ.", "ADDRESS_NOT_FOUND");
+        address.Update(request.ReceiverName, request.ReceiverPhone, request.AddressText);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success(new AddressDto(address.Id, address.UserId, address.ReceiverName,
+            address.ReceiverPhone, address.AddressText, address.CreatedAt));
+    }
+
+    public async Task<Result> DeleteAddressAsync(long userId, long addressId, CancellationToken cancellationToken = default)
+    {
+        var affected = await _dbContext.Addresses.Where(a => a.Id == addressId && a.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+        if (affected == 0)
+            throw new NotFoundException("Không tìm thấy địa chỉ.", "ADDRESS_NOT_FOUND");
+        return Result.Success();
+    }
+
     // -----------------------------------------------------------------------
     // FR-15 (N2LHTBLTT-16): Quản lý tài khoản nhân viên.
     // -----------------------------------------------------------------------
 
-    public async Task<Result<UserProfileDto>> CreateStaffAsync(CreateStaffRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result<UserProfileDto>> CreateStaffAsync(CreateStaffRequest request, long actorId, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
@@ -353,10 +379,7 @@ public class IdentityService : IIdentityService
             throw new ConflictException("Email này đã được sử dụng trong hệ thống.", "EMAIL_ALREADY_EXISTS");
         }
 
-        if (!Enum.TryParse<UserRole>(request.Role, ignoreCase: true, out var role))
-        {
-            throw new ValidationException("role", "Vai trò không hợp lệ. Chỉ nhận STAFF hoặc ADMIN.");
-        }
+        var role = ParseStaffRole(request.Role);
 
         await EnsurePhoneAvailableAsync(request.Phone, null, cancellationToken);
 
@@ -367,6 +390,8 @@ public class IdentityService : IIdentityService
             role,
             request.Phone);
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await LockAdministrationAsync(actorId, cancellationToken);
         _dbContext.Users.Add(user);
         try
         {
@@ -377,7 +402,15 @@ public class IdentityService : IIdentityService
         {
             throw new ConflictException("Số điện thoại này đã được sử dụng bởi tài khoản khác.", "PHONE_ALREADY_EXISTS");
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_Email" })
+        {
+            throw new ConflictException("Email này đã được sử dụng trong hệ thống.", "EMAIL_ALREADY_EXISTS");
+        }
 
+        await WriteAuditAsync(actorId, user.Id, "StaffCreated", null, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        _logger?.LogInformation("IdentityAdmin StaffCreated ActorId={ActorId} TargetId={TargetId} Role={Role}", actorId, user.Id, role);
         return Result.Success(ToProfileDto(user));
     }
 
@@ -397,8 +430,10 @@ public class IdentityService : IIdentityService
 
     public async Task<Result<PagedResult<UserProfileDto>>> GetStaffAsync(StaffFilterQuery query, CancellationToken cancellationToken = default)
     {
-        var page = query.Page < 1 ? 1 : query.Page;
-        var pageSize = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
+        var page = query.Page;
+        var pageSize = query.PageSize;
+        if (page < 1 || pageSize is < 1 or > 100 || ((long)page - 1) * pageSize > int.MaxValue)
+            throw new ValidationException("page", "Phân trang không hợp lệ.");
 
         var baseQuery = _dbContext.Users
             .AsNoTracking()
@@ -413,10 +448,7 @@ public class IdentityService : IIdentityService
 
         if (!string.IsNullOrWhiteSpace(query.Role))
         {
-            if (!Enum.TryParse<UserRole>(query.Role, ignoreCase: true, out var role))
-            {
-                throw new ValidationException("role", "Vai trò không hợp lệ. Chỉ nhận STAFF hoặc ADMIN.");
-            }
+            var role = ParseStaffRole(query.Role);
 
             baseQuery = baseQuery.Where(u => u.Role == role);
         }
@@ -449,7 +481,7 @@ public class IdentityService : IIdentityService
         }
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        await LockAdminChangesAsync(cancellationToken);
+        await LockAdministrationAsync(actorId, cancellationToken);
         var user = await LockUserAsync(userId, cancellationToken);
         if (user == null)
         {
@@ -472,6 +504,7 @@ public class IdentityService : IIdentityService
         // Vai trò cũ không còn hợp lệ nên phải đăng nhập lại để lấy claim mới.
         var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
+        await WriteAuditAsync(actorId, userId, "RoleChanged:" + role, null, cancellationToken);
         await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success(ToProfileDto(user));
     }
@@ -479,7 +512,7 @@ public class IdentityService : IIdentityService
     public async Task<Result<UserProfileDto>> LockAccountAsync(long userId, LockAccountRequest request, long actorId, CancellationToken cancellationToken = default)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-        await LockAdminChangesAsync(cancellationToken);
+        await LockAdministrationAsync(actorId, cancellationToken);
         var user = await LockUserAsync(userId, cancellationToken);
         if (user == null)
         {
@@ -500,6 +533,7 @@ public class IdentityService : IIdentityService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var revokedSessions = request.IsLocked ? await RevokeAllSessionsAsync(userId, cancellationToken) : [];
+        await WriteAuditAsync(actorId, userId, request.IsLocked ? "AccountLocked" : "AccountUnlocked", request.Reason, cancellationToken);
         await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success(ToProfileDto(user));
     }
@@ -507,6 +541,7 @@ public class IdentityService : IIdentityService
     public async Task<Result> ResetPasswordAsync(long userId, ResetPasswordRequest request, long actorId, CancellationToken cancellationToken = default)
     {
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await LockAdminChangesAsync(cancellationToken);
         var users = await _dbContext.Users.FromSqlInterpolated($"""
             SELECT * FROM identity.users WHERE "Id" IN ({actorId}, {userId}) ORDER BY "Id" FOR UPDATE
             """).ToListAsync(cancellationToken);
@@ -533,6 +568,7 @@ public class IdentityService : IIdentityService
 
         var revokedSessions = await RevokeAllSessionsAsync(userId, cancellationToken);
 
+        await WriteAuditAsync(actorId, userId, "PasswordResetByAdmin", null, cancellationToken);
         await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
         return Result.Success();
     }
@@ -661,8 +697,9 @@ public class IdentityService : IIdentityService
         user.UpdatePassword(_passwordHasher.HashPassword(request.NewPassword));
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await RevokeAllSessionsAsync(user.Id, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        var revokedSessions = await RevokeAllSessionsAsync(user.Id, cancellationToken);
+        await WriteAuditAsync(user.Id, user.Id, "PasswordRecovered", null, cancellationToken);
+        await CommitRevocationsAsync(transaction, revokedSessions, cancellationToken);
 
         return Result.Success();
     }
@@ -702,8 +739,13 @@ public class IdentityService : IIdentityService
     /// N2LHTBLTT-38: Thu hồi toàn bộ phiên của một người dùng — dùng khi đổi
     /// mật khẩu, khoá tài khoản hoặc đổi vai trò.
     /// </summary>
-    private async Task<string[]> RevokeAllSessionsAsync(long userId, CancellationToken cancellationToken)
+    internal async Task<string[]> RevokeAllSessionsAsync(long userId, CancellationToken cancellationToken)
     {
+        await InvalidateChallengesAsync(userId, cancellationToken);
+        var now = _timeProvider.GetUtcNow();
+        await _dbContext.PasswordResetTokens.Where(token => token.UserId == userId && token.UsedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.UsedAt, now), cancellationToken);
+
         var tokens = await _dbContext.RefreshTokens
             .Where(t => t.UserId == userId && !t.IsRevoked)
             .ToListAsync(cancellationToken);
@@ -722,7 +764,7 @@ public class IdentityService : IIdentityService
         return tokens.Select(token => token.TokenHash).ToArray();
     }
 
-    private async Task CommitRevocationsAsync(
+    internal async Task CommitRevocationsAsync(
         IDbContextTransaction transaction, IReadOnlyList<string> sessionIds, CancellationToken cancellationToken)
     {
         await transaction.CommitAsync(cancellationToken);
@@ -752,6 +794,31 @@ public class IdentityService : IIdentityService
             user.Phone,
             user.Role.ToString(),
             user.IsActive,
-            user.CreatedAt);
+            user.CreatedAt)
+        {
+            UpdatedAt = new DateTimeOffset(user.UpdatedAt.Ticks - user.UpdatedAt.Ticks % 10, TimeSpan.Zero),
+            PhoneVerified = user.VerifiedPhone is not null
+        };
     }
+
+    private static UserRole ParseStaffRole(string? value)
+    {
+        if (string.Equals(value, "STAFF", StringComparison.OrdinalIgnoreCase)) return UserRole.STAFF;
+        if (string.Equals(value, "ADMIN", StringComparison.OrdinalIgnoreCase)) return UserRole.ADMIN;
+        throw new ValidationException("role", "Vai trò chỉ nhận STAFF hoặc ADMIN.");
+    }
+
+    private async Task LockAdministrationAsync(long actorId, CancellationToken cancellationToken)
+    {
+        // Serialize privilege mutations across processes; recheck the actor after waiting.
+        // All administrative mutations acquire this lock BEFORE user/session row locks.
+        await LockAdminChangesAsync(cancellationToken);
+        var actor = await _dbContext.Users
+            .FromSqlInterpolated($"""SELECT * FROM identity.users WHERE "Id" = {actorId} FOR UPDATE""")
+            .AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+        if (actor is not { IsActive: true, Role: UserRole.ADMIN }
+            || actor.IsTemporarilyLocked(_timeProvider.GetUtcNow()))
+            throw new ForbiddenException("Quyền quản trị không còn hiệu lực.", "FORBIDDEN");
+    }
+
 }

@@ -53,7 +53,7 @@ public class IdentityHardeningApiTests(PhoneStoreApiFactory factory) : IClassFix
         var results = await Task.WhenAll(
             TryAdminChangeAsync(() => demote.ChangeRoleAsync(otherId, new ChangeRoleRequest("STAFF"), seedId)),
             TryAdminChangeAsync(() => lockAccount.LockAccountAsync(seedId, new LockAccountRequest(true, "Test"), otherId)));
-        results.Should().BeEquivalentTo(new[] { "OK", "LAST_ADMIN" });
+        results.Should().BeEquivalentTo(new[] { "OK", "FORBIDDEN" });
 
         var db = demoteScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         var lastAdminId = await db.Users
@@ -207,9 +207,9 @@ public class IdentityHardeningApiTests(PhoneStoreApiFactory factory) : IClassFix
             await change();
             return "OK";
         }
-        catch (ConflictException exception) when (exception.Code == "LAST_ADMIN")
+        catch (ForbiddenException exception) when (exception.Code == "FORBIDDEN")
         {
-            return "LAST_ADMIN";
+            return "FORBIDDEN";
         }
     }
 

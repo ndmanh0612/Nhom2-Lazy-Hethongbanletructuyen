@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using PhoneStore.Modules.Identity.Infrastructure.Services;
 
 namespace PhoneStore.IntegrationTests;
 
@@ -110,6 +111,7 @@ public class PhoneStoreApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
                 ["RateLimiting:AnonymousPermitLimit"] = "10000",
                 ["RateLimiting:UserPermitLimit"] = "10000"
             }));
+        builder.ConfigureServices(services => services.PostConfigure<IdentityRateLimitOptions>(options => options.PermitLimit = 10000));
     }
 }
 

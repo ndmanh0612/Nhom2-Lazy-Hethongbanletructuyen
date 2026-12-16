@@ -1204,6 +1204,8 @@ const Pages = (() => {
                     <div class="panel">
                         <div class="panel__head">Thông tin tài khoản</div>
                         <div class="panel__body">
+                            <p><a href="#/xac-minh-so">Xác minh số điện thoại cho khôi phục SMS</a></p>
+                            ${profile.role === 'ADMIN' ? '<p><a href="#/quan-ly-khach-hang">Quản lý khách hàng</a> · <a href="#/nhat-ky-quan-tri">Nhật ký quản trị</a></p>' : ''}
                             <form class="form" id="profile-form">
                                 <div class="form__grid-2">
                                     <label class="field"><span class="field__label">Email</span><input value="${escapeHtml(profile.email)}" disabled></label>
@@ -1228,9 +1230,15 @@ const Pages = (() => {
                                         <b>${escapeHtml(address.receiverName)}</b>
                                         <span>${escapeHtml(address.receiverPhone)}</span>
                                         <span>${escapeHtml(address.addressText)}</span>
+                                        <div>
+                                            <button class="btn btn--outline" type="button" data-edit-address="${address.id}">Sửa</button>
+                                            <button class="btn btn--outline" type="button" data-delete-address="${address.id}">Xóa</button>
+                                        </div>
                                     </div>`).join('')}</div>`
                                 : '<p style="font-size:13.5px;color:var(--ink-soft)">Bạn chưa có địa chỉ nào. Thêm địa chỉ để checkout nhanh hơn.</p>'}
                             <form class="form" id="address-form" style="margin-top:16px">
+                                <input type="hidden" name="addressId">
+                                <button class="btn btn--outline" type="button" id="cancel-address-edit" hidden>Hủy sửa</button>
                                 <div class="form__grid-2">
                                     <label class="field"><span class="field__label">Người nhận *</span><input name="receiverName" required></label>
                                     <label class="field"><span class="field__label">Số điện thoại *</span><input name="receiverPhone" required></label>
@@ -1294,17 +1302,53 @@ const Pages = (() => {
             event.preventDefault();
             const form = event.target;
             try {
-                await Api.auth.addAddress({
-                    receiverName: form.elements.receiverName.value.trim(),
-                    receiverPhone: form.elements.receiverPhone.value.trim(),
-                    addressText: form.addressText.value.trim()
-                });
-                UI.toast('Thêm địa chỉ thành công.', 'success');
-                account();
+                const button = form.querySelector('[type="submit"]');
+                button.disabled = true;
+                try {
+                    const payload = {
+                        receiverName: form.elements.receiverName.value.trim(),
+                        receiverPhone: form.elements.receiverPhone.value.trim(),
+                        addressText: form.elements.addressText.value.trim()
+                    };
+                    if (form.elements.addressId.value) await Api.auth.updateAddress(form.elements.addressId.value, payload);
+                    else await Api.auth.addAddress(payload);
+                    UI.toast('Lưu địa chỉ thành công.', 'success');
+                    await account();
+                    document.querySelector('[data-tab="addresses"]')?.click();
+                } finally { button.disabled = false; }
             } catch (error) {
                 addressValidation.showApiError(error);
             }
         });
+
+        document.getElementById('cancel-address-edit').addEventListener('click', () => {
+            addressForm.reset();
+            addressForm.addressId.value = '';
+            document.getElementById('cancel-address-edit').hidden = true;
+            addressForm.querySelector('[type="submit"]').textContent = 'Thêm địa chỉ';
+        });
+        document.querySelectorAll('[data-edit-address]').forEach(button => button.addEventListener('click', () => {
+            const address = addresses.find(item => String(item.id) === button.dataset.editAddress);
+            if (!address) return;
+            addressValidation.clear();
+            addressForm.elements.addressId.value = address.id;
+            addressForm.elements.receiverName.value = address.receiverName;
+            addressForm.elements.receiverPhone.value = address.receiverPhone;
+            addressForm.elements.addressText.value = address.addressText;
+            addressForm.querySelector('[type="submit"]').textContent = 'Lưu địa chỉ';
+            document.getElementById('cancel-address-edit').hidden = false;
+        }));
+        document.querySelectorAll('[data-delete-address]').forEach(button => button.addEventListener('click', async () => {
+            if (!window.confirm('Xóa địa chỉ nhận hàng này?')) return;
+            button.disabled = true;
+            try {
+                await Api.auth.deleteAddress(button.dataset.deleteAddress);
+                await account();
+                document.querySelector('[data-tab="addresses"]')?.click();
+                UI.toast('Xóa địa chỉ thành công.', 'success');
+            } catch (error) { UI.toast(error.message, 'error'); }
+            finally { button.disabled = false; }
+        }));
 
         document.getElementById('password-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -1314,7 +1358,8 @@ const Pages = (() => {
                 await Api.auth.changePassword(form.currentPassword.value, form.newPassword.value);
                 errorBox.hidden = true;
                 form.reset();
-                UI.toast('Đổi mật khẩu thành công. Các phiên khác đã bị thu hồi.', 'success');
+                UI.toast('Đổi mật khẩu thành công. Mọi phiên đã bị thu hồi, vui lòng đăng nhập lại.', 'success');
+                window.location.hash = '#/dang-nhap';
             } catch (error) {
                 errorBox.hidden = false;
                 errorBox.textContent = error.message;
@@ -1342,8 +1387,129 @@ const Pages = (() => {
         const isAdmin = Api.getUser()?.role === 'ADMIN';
         container.innerHTML = `${isAdmin ? '<a class="btn btn--primary" href="#/quan-tri/thong-ke">Thống kê doanh thu & hoạt động cửa hàng</a>' : ''}<div id="cod-order-queue"></div><div id="cod-collections"></div>
             <div id="qr-payment-queue"></div>${isAdmin ? '<div id="stock-management"></div>' : ''}
-            ${Api.getUser()?.role === 'ADMIN' ? '<div id="product-management"></div>' : ''}`;
-        await Promise.all([loadCodOrders(), loadCodCollections(), loadQrPaymentQueue(), ...(isAdmin ? [loadStocks(), loadAdminProducts()] : [])]);
+            ${Api.getUser()?.role === 'ADMIN' ? '<div id="product-management"></div><div id="staff-management"></div>' : ''}`;
+        await Promise.all([loadCodOrders(), loadCodCollections(), loadQrPaymentQueue(), ...(isAdmin ? [loadStocks(), loadAdminProducts(), loadStaffManagement()] : [])]);
+    }
+
+    async function loadStaffManagement(query = {}) {
+        const container = document.getElementById('staff-management');
+        if (!container) return;
+        const filters = { page: 1, pageSize: 10, ...query };
+        container.innerHTML = '<p>Đang tải tài khoản nhân viên...</p>';
+        try {
+            const result = await Api.admin.staff(filters);
+            const actorId = String(Api.getUser()?.id);
+            container.innerHTML = `
+                <h4 style="margin-top:24px">Quản lý tài khoản nhân viên</h4>
+                <form class="form" id="staff-filter-form">
+                    <label class="field"><span class="field__label">Tìm tên hoặc email</span><input name="search" maxlength="254" value="${escapeHtml(filters.search || '')}"></label>
+                    <label class="field"><span class="field__label">Vai trò</span><select name="role"><option value="">Tất cả</option><option value="STAFF">STAFF</option><option value="ADMIN">ADMIN</option></select></label>
+                    <label class="field"><span class="field__label">Trạng thái</span><select name="isActive"><option value="">Tất cả</option><option value="true">Hoạt động</option><option value="false">Đã khóa</option></select></label>
+                    <button class="btn btn--outline" type="submit">Lọc tài khoản</button>
+                </form>
+                ${result.items.length ? `<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Họ tên / email</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
+                    ${result.items.map(user => `<tr>
+                        <td>${escapeHtml(user.fullName)}<br>${escapeHtml(user.email)}</td>
+                        <td><select aria-label="Vai trò của ${escapeHtml(user.email)}" data-staff-role="${user.id}" ${String(user.id) === actorId ? 'disabled' : ''}>
+                            <option value="STAFF" ${user.role === 'STAFF' ? 'selected' : ''}>STAFF</option>
+                            <option value="ADMIN" ${user.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option></select></td>
+                        <td>${user.isActive ? 'Hoạt động' : 'Đã khóa'}</td>
+                        <td><button class="btn btn--outline" type="button" data-staff-lock="${user.id}" data-locked="${user.isActive}" ${String(user.id) === actorId ? 'disabled' : ''}>${user.isActive ? 'Khóa' : 'Mở khóa'}</button>
+                        <button class="btn btn--outline" type="button" data-staff-reset="${user.id}">Đặt mật khẩu</button></td>
+                    </tr>`).join('')}
+                </tbody></table></div>` : '<p>Không có tài khoản phù hợp.</p>'}
+                <p>Trang ${result.page} · Tổng ${result.totalCount} tài khoản</p>
+                <button class="btn btn--outline" type="button" id="staff-prev" ${result.page <= 1 ? 'disabled' : ''}>Trang trước</button>
+                <button class="btn btn--outline" type="button" id="staff-next" ${result.page * result.pageSize >= result.totalCount ? 'disabled' : ''}>Trang sau</button>
+                <form class="form" id="staff-reset-form" hidden style="margin-top:16px">
+                    <input type="hidden" name="userId">
+                    <b id="staff-reset-label"></b>
+                    <label class="field"><span class="field__label">Mật khẩu mới</span><input type="password" name="newPassword" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+                    <button class="btn btn--primary" type="submit">Đặt lại mật khẩu</button>
+                    <button class="btn btn--outline" type="button" id="staff-reset-cancel">Hủy</button>
+                </form>
+                <details style="margin-top:24px"><summary>Tạo tài khoản nhân viên</summary>
+                    <form class="form" id="staff-create-form" style="margin-top:16px">
+                        <label class="field"><span class="field__label">Họ tên</span><input name="fullName" required maxlength="100"></label>
+                        <label class="field"><span class="field__label">Email</span><input name="email" type="email" required maxlength="254"></label>
+                        <label class="field"><span class="field__label">Điện thoại</span><input name="phone" maxlength="20"></label>
+                        <label class="field"><span class="field__label">Vai trò</span><select name="role"><option value="STAFF">STAFF</option><option value="ADMIN">ADMIN</option></select></label>
+                        <label class="field"><span class="field__label">Mật khẩu</span><input type="password" name="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+                        <button class="btn btn--primary" type="submit">Tạo tài khoản</button>
+                    </form>
+                </details>`;
+            const filterForm = document.getElementById('staff-filter-form');
+            filterForm.role.value = filters.role || '';
+            filterForm.isActive.value = filters.isActive ?? '';
+            filterForm.addEventListener('submit', event => {
+                event.preventDefault();
+                const values = { search: filterForm.search.value.trim(), role: filterForm.role.value, isActive: filterForm.isActive.value };
+                Object.keys(values).forEach(key => { if (values[key] === '') delete values[key]; });
+                loadStaffManagement(values);
+            });
+            document.getElementById('staff-prev').addEventListener('click', () => loadStaffManagement({ ...filters, page: result.page - 1 }));
+            document.getElementById('staff-next').addEventListener('click', () => loadStaffManagement({ ...filters, page: result.page + 1 }));
+            const perform = async (button, operation) => {
+                button.disabled = true;
+                try {
+                    await operation();
+                    UI.toast('Cập nhật tài khoản thành công.', 'success');
+                } catch (error) { UI.toast(error.message, 'error'); }
+                finally { await loadStaffManagement(filters); }
+            };
+            container.querySelectorAll('[data-staff-role]').forEach(select => select.addEventListener('change', () => {
+                if (!window.confirm('Đổi quyền sẽ thu hồi mọi phiên của tài khoản này. Tiếp tục?')) {
+                    loadStaffManagement(filters);
+                    return;
+                }
+                perform(select, () => Api.admin.changeRole(select.dataset.staffRole, select.value));
+            }));
+            container.querySelectorAll('[data-staff-lock]').forEach(button => button.addEventListener('click', () => {
+                if (window.confirm('Thay đổi trạng thái tài khoản này?'))
+                    perform(button, () => Api.admin.lockAccount(button.dataset.staffLock, button.dataset.locked === 'true', null));
+            }));
+            const resetForm = document.getElementById('staff-reset-form');
+            container.querySelectorAll('[data-staff-reset]').forEach(button => button.addEventListener('click', () => {
+                resetForm.reset();
+                resetForm.userId.value = button.dataset.staffReset;
+                document.getElementById('staff-reset-label').textContent = 'Đặt lại mật khẩu cho tài khoản #' + button.dataset.staffReset;
+                resetForm.hidden = false;
+            }));
+            document.getElementById('staff-reset-cancel').addEventListener('click', () => { resetForm.reset(); resetForm.hidden = true; });
+            resetForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                const button = resetForm.querySelector('[type="submit"]');
+                button.disabled = true;
+                try {
+                    await Api.admin.resetPassword(resetForm.userId.value, resetForm.newPassword.value);
+                    resetForm.newPassword.value = '';
+                    if (resetForm.userId.value === actorId) {
+                        Api.setSession(null, null);
+                        window.location.hash = '#/dang-nhap';
+                    } else await loadStaffManagement(filters);
+                    UI.toast('Mật khẩu đã được đặt lại. Các phiên của tài khoản đã bị thu hồi.', 'success');
+                } catch (error) { UI.toast(error.message, 'error'); }
+                finally { button.disabled = false; }
+            });
+            const createForm = document.getElementById('staff-create-form');
+            createForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                const button = createForm.querySelector('[type="submit"]');
+                button.disabled = true;
+                try {
+                    await Api.admin.createStaff({
+                        fullName: createForm.fullName.value.trim(), email: createForm.email.value.trim(),
+                        phone: createForm.phone.value.trim() || null, role: createForm.role.value, password: createForm.password.value
+                    });
+                    createForm.reset();
+                    UI.toast('Tạo tài khoản thành công.', 'success');
+                    await loadStaffManagement(filters);
+                } catch (error) { UI.toast(error.message, 'error'); }
+                finally { button.disabled = false; }
+            });
+        } catch (error) {
+            container.innerHTML = `<p role="alert">${escapeHtml(error.message)}</p>`;
+        }
     }
 
     function queuePager(result, prefix) {
@@ -1657,6 +1823,7 @@ const Pages = (() => {
                         <label class="field"><span class="field__label">Email</span><input type="email" name="email" required placeholder="ban@email.com" autocomplete="username"></label>
                         <label class="field"><span class="field__label">Mật khẩu</span><input type="password" name="password" required placeholder="••••••••" autocomplete="current-password"></label>
                         <div class="form__error" id="login-error" hidden></div>
+                        <a href="#/quen-mat-khau">Quên mật khẩu?</a>
                         <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
                         <p class="form__hint"><a href="#/quen-mat-khau">Quên mật khẩu?</a></p>
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
@@ -1704,6 +1871,7 @@ const Pages = (() => {
                             </label>
                             <div class="form__error" id="forgot-error" hidden></div>
                             <button class="btn btn--primary btn--block" type="submit">Gửi mã xác nhận</button>
+                            <p class="form__hint"><a href="#/khoi-phuc-tai-khoan">Khôi phục qua email hoặc SMS</a></p>
                             <p class="form__hint">Nhớ mật khẩu rồi? <a href="#/dang-nhap">Quay lại đăng nhập</a></p>
                         </form>
                     </div>

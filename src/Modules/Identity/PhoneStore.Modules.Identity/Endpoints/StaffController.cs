@@ -36,7 +36,7 @@ public class StaffController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateStaff([FromBody] CreateStaffRequest request, CancellationToken cancellationToken)
     {
-        var result = await _identityService.CreateStaffAsync(request, cancellationToken);
+        var result = await _identityService.CreateStaffAsync(request, RequireActorId(), cancellationToken);
         return StatusCode(201, ApiResponse<UserProfileDto>.Ok(result.Value, "Tạo tài khoản nhân viên thành công."));
     }
 

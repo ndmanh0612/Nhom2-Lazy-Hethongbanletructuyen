@@ -20,6 +20,7 @@ function setup() {
     w.Api = { admin: {}, catalog: {}, cart: {}, auth: {}, order: {}, getUser: () => ({ role: 'ADMIN' }), isStaff: () => true, isAuthenticated: () => true };
     w.eval(read('assets/js/pages.js').replace('        home,', '        loadStocks, loadStaffDashboard, loadCodCollections, editAdminProduct, selectedCartItems, saveCartSelection, cartTotals,\n        home,') + '\nwindow.Pages = Pages;');
     const appSource = read('assets/js/app.js').replace("    document.addEventListener('DOMContentLoaded', init);", '').replace('        init,', '        bindSearch, bindQuickLogin,\n        init,');
+    w.eval(read('assets/js/account-management.js') + '\nwindow.AccountManagement = AccountManagement;');
     w.eval(appSource + '\nwindow.App = App;');
     const node = selector => w.document.querySelector(selector);
     const change = input => input.dispatchEvent(new w.Event('change', { bubbles: true }));
