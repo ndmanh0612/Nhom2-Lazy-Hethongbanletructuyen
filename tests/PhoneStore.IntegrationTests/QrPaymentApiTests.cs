@@ -168,6 +168,39 @@ public class QrPaymentApiTests(PhoneStoreApiFactory factory)
         (await ApiTestHelper.GetDataAsync(owner, "/api/v1/cart")).GetProperty("items").GetArrayLength().Should().Be(1);
     }
 
+    [Fact]
+    public async Task Gateway_retries_must_match_exact_amount_and_invoice()
+    {
+        using var owner = await AuthTestHelper.CreateAuthenticatedCustomerAsync(factory);
+        var order = await CheckoutQr(owner);
+        var id = order.GetProperty("id").GetInt64();
+        var amount = order.GetProperty("totalAmount").GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var details = await ApiTestHelper.GetDataAsync(owner, $"/api/v1/orders/{id}/payment");
+        using var scope = factory.Services.CreateScope();
+        var service = ActivatorUtilities.CreateInstance<PaymentService>(scope.ServiceProvider,
+            Microsoft.Extensions.Options.Options.Create(new SePayOptions { Enabled = true }));
+        var notification = new SePayGatewayIpn
+        {
+            NotificationType = "ORDER_PAID",
+            Order = new() { Status = "CAPTURED", Currency = "VND", Amount = amount,
+                InvoiceNumber = details.GetProperty("transferReference").GetString() },
+            Transaction = new() { Id = NewBankId(), Type = "PAYMENT", Status = "APPROVED",
+                Currency = "VND", PaymentMethod = "BANK_TRANSFER", Amount = amount }
+        };
+        Assert.True(await service.ReconcileSePayGatewayAsync(notification, default));
+        Assert.True(await service.ReconcileSePayGatewayAsync(notification, default));
+        notification.Transaction.Amount = amount + ".5";
+        Assert.False(await service.ReconcileSePayGatewayAsync(notification, default));
+        notification.Transaction.Amount = amount;
+        notification.Order.Amount = "1";
+        Assert.False(await service.ReconcileSePayGatewayAsync(notification, default));
+        notification.Order.Amount = amount;
+        var other = await CheckoutQr(owner);
+        var otherDetails = await ApiTestHelper.GetDataAsync(owner, $"/api/v1/orders/{other.GetProperty("id").GetInt64()}/payment");
+        notification.Order.InvoiceNumber = otherDetails.GetProperty("transferReference").GetString();
+        Assert.False(await service.ReconcileSePayGatewayAsync(notification, default));
+    }
+
     private async Task<JsonElement> CheckoutQr(HttpClient client)
     {
         var (variantId, _, _) = await ApiTestHelper.GetFirstVariantAsync(client);

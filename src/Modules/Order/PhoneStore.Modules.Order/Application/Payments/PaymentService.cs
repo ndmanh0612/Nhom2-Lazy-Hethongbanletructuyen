@@ -135,7 +135,9 @@ public sealed class PaymentService(OrderDbContext database, ICheckoutTransaction
             || string.IsNullOrWhiteSpace(notification.Order.InvoiceNumber)
             || string.IsNullOrWhiteSpace(notification.Transaction.Id)
             || !decimal.TryParse(notification.Order.Amount, NumberStyles.Number, CultureInfo.InvariantCulture, out var orderAmount)
-            || !decimal.TryParse(notification.Transaction.Amount, NumberStyles.Number, CultureInfo.InvariantCulture, out var transactionAmount))
+            || !decimal.TryParse(notification.Transaction.Amount, NumberStyles.Number, CultureInfo.InvariantCulture, out var transactionAmount)
+            || transactionAmount <= 0 || transactionAmount != decimal.Truncate(transactionAmount)
+            || transactionAmount > long.MaxValue || orderAmount != transactionAmount)
         {
             logger.LogWarning("Ignored SePay IPN: notification was not a valid captured bank transfer.");
             return false;
@@ -160,7 +162,8 @@ public sealed class PaymentService(OrderDbContext database, ICheckoutTransaction
                 var existing = await database.BankTransferReceipts.SingleOrDefaultAsync(
                     x => x.BankTransactionId == bankTransactionId, cancellationToken);
                 if (existing is not null)
-                    return existing.OrderId == order.Id && existing.Kind == "PAYMENT" && existing.Amount == (long)transactionAmount;
+                    return existing.OrderId == order.Id && existing.Kind == "PAYMENT"
+                        && existing.Amount == transactionAmount && orderAmount == order.TotalAmount;
 
                 if (orderAmount != order.TotalAmount || transactionAmount != order.TotalAmount
                     || order.PaymentMethod != "QR" || order.PaymentStatus != PaymentStatus.UNPAID || order.Status != OrderStatus.PENDING)
@@ -178,9 +181,12 @@ public sealed class PaymentService(OrderDbContext database, ICheckoutTransaction
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            // Duplicate delivery is expected: a receipt is unique per bank transaction and per order.
-            logger.LogInformation("Duplicate SePay IPN {TransactionId} was already reconciled.", notification.Transaction.Id);
-            return true;
+            logger.LogInformation("SePay IPN {TransactionId} conflicted with an existing receipt.", notification.Transaction.Id);
+            return await database.BankTransferReceipts.AsNoTracking().AnyAsync(receipt =>
+                receipt.BankTransactionId == bankTransactionId && receipt.Kind == "PAYMENT"
+                && receipt.Amount == transactionAmount && database.Orders.Any(order =>
+                    order.Id == receipt.OrderId && order.TransferReference == transferReference
+                    && order.TotalAmount == orderAmount), cancellationToken);
         }
     }
 
