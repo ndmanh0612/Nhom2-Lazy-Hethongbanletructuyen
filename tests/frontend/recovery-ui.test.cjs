@@ -10,7 +10,7 @@ function page(request) {
     const calls = [], toasts = [], sessions = [];
     for (const id of ['recovery-request', 'recovery-verify', 'recovery-complete', 'recovery-status']) {
         const node = { hidden: id === 'recovery-verify' || id === 'recovery-complete', textContent: '', button: { disabled: false },
-            addEventListener(type, callback) { this[type] = callback; }, querySelector() { return this.button; },
+            insertAdjacentHTML() {}, addEventListener(type, callback) { this[type] = callback; }, querySelector() { return this.button; },
             reset() { for (const name of ['code', 'newPassword', 'confirmation']) if (this[name]) this[name].value = ''; }
         };
         for (const name of ['email', 'channel', 'code', 'newPassword', 'confirmation']) node[name] = { value: '' };
@@ -20,7 +20,7 @@ function page(request) {
         URLSearchParams,
         document: { getElementById: id => nodes.get(id) },
         window: { location: { hash: '#/quen-mat-khau' } },
-        UI: { escapeHtml: value => value, render() {}, toast: (message, status) => toasts.push({ message, status }) },
+        UI: { bindFormValidation: () => ({ showApiError: error => toasts.push({ message: error.message, status: 'error' }) }), escapeHtml: value => value, render() {}, toast: (message, status) => toasts.push({ message, status }) },
         Api: { request: async (url, options) => { calls.push({ url, ...options }); return request(url, options); },
             setSession: (...args) => sessions.push(args), getUser: () => ({ role: 'CUSTOMER' }) }
     };

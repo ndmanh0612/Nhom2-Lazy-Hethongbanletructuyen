@@ -4,12 +4,15 @@ const AccountManagement = (() => {
     const field = (name, label, type = 'text', extra = '') => `<label class="field"><span class="field__label">${label}</span><input name="${name}" type="${type}" ${extra}></label>`;
     function bindForm(id, action) {
         const form = document.getElementById(id);
+        form.insertAdjacentHTML('beforeend', '<div class="form__error" hidden></div>');
+        const validation = UI.bindFormValidation(form);
         form.addEventListener('submit', async event => {
             event.preventDefault();
             const button = form.querySelector('[type="submit"]');
+            if (button.disabled) return;
             button.disabled = true;
             try { await action(form); }
-            catch (error) { UI.toast(error.message, 'error'); }
+            catch (error) { validation.showApiError(error); }
             finally { button.disabled = false; }
         });
     }
@@ -63,7 +66,10 @@ const AccountManagement = (() => {
             document.getElementById('recovery-status').textContent = 'OTP hợp lệ. Hãy đặt mật khẩu mới trong 5 phút.';
         });
         bindForm('recovery-complete', async form => {
-            if (form.newPassword.value !== form.confirmation.value) throw new Error('Hai mật khẩu chưa trùng nhau.');
+            if (form.newPassword.value !== form.confirmation.value)
+                throw Object.assign(new Error('Hai mật khẩu chưa trùng nhau.'), {
+                    fieldErrors: { confirmation: ['Hai mật khẩu chưa trùng nhau.'] }
+                });
             await Api.request('/auth/recovery/reset-password', { method: 'POST', body: { challengeId, resetToken, newPassword: form.newPassword.value } });
             challengeId = null; resetToken = null; form.reset();
             Api.setSession(null, null);
