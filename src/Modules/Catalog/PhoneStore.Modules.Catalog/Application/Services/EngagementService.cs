@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PhoneStore.BuildingBlocks.Exceptions;
 using PhoneStore.Modules.Catalog.Domain.Entities;
 using PhoneStore.Modules.Catalog.Infrastructure.Persistence;
@@ -55,6 +56,8 @@ public class EngagementService : IEngagementService
         var name = string.IsNullOrWhiteSpace(request.ReviewerName) ? "Khách hàng" : request.ReviewerName.Trim();
         if (name.Length > 100) name = name[..100];
 
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await LockReviewAsync(productId, userId, ct);
         var review = await _db.Reviews.FirstOrDefaultAsync(r => r.ProductId == productId && r.UserId == userId, ct);
         if (review is null)
         {
@@ -67,11 +70,14 @@ public class EngagementService : IEngagementService
         }
 
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return ToDto(review);
     }
 
     public async Task DeleteReviewAsync(long productId, long userId, CancellationToken ct = default)
     {
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        await LockReviewAsync(productId, userId, ct);
         var review = await _db.Reviews.FirstOrDefaultAsync(r => r.ProductId == productId && r.UserId == userId, ct);
         if (review is null)
         {
@@ -80,6 +86,7 @@ public class EngagementService : IEngagementService
 
         _db.Reviews.Remove(review);
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<IReadOnlyList<long>> GetWishlistAsync(long userId, CancellationToken ct = default)
@@ -97,20 +104,29 @@ public class EngagementService : IEngagementService
             return; // idempotent
         }
 
-        _db.WishlistItems.Add(WishlistItem.Create(userId, productId));
+        var item = WishlistItem.Create(userId, productId);
+        _db.WishlistItems.Add(item);
         try
         {
             await _db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_wishlist_items_UserId_ProductId" })
         {
-            // Hai request đồng thời cùng thêm: unique index chặn bản trùng, coi như đã thêm.
+            _db.Entry(item).State = EntityState.Detached;
         }
     }
 
     public async Task RemoveFromWishlistAsync(long userId, long productId, CancellationToken ct = default)
     {
         await _db.WishlistItems.Where(w => w.UserId == userId && w.ProductId == productId).ExecuteDeleteAsync(ct);
+    }
+
+    private Task LockReviewAsync(long productId, long userId, CancellationToken ct)
+    {
+        var key = $"catalog:review:{productId}:{userId}";
+        return _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
     }
 
     private async Task EnsureProductAsync(long productId, CancellationToken ct)
