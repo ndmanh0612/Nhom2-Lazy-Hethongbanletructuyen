@@ -19,6 +19,24 @@ public class CartServiceTests
     private const long UserId = 42;
 
     [Fact]
+    public async Task Quantity_update_cannot_bypass_flash_limits_but_allows_reduction()
+    {
+        var repository = new FakeCartRepository();
+        var cart = CartEntity.Create(UserId);
+        cart.AddItem(100, "Flash product", "FLASH", 100, 3);
+        await repository.AddAsync(cart);
+        var pricing = new ProductVariantPricing(100, 1, "Flash product", "FLASH", 100, 10, true,
+            FlashSaleItemId: 1, FlashPerUserLimit: 2, FlashRemaining: 2);
+        var service = new CartService(repository, new FakePricingContract(pricing));
+        var item = cart.Items.Single();
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            service.UpdateItemAsync(UserId, item.Id, new UpdateCartItemRequest(4)));
+        Assert.Equal(3, item.Quantity);
+        await service.UpdateItemAsync(UserId, item.Id, new UpdateCartItemRequest(2));
+        Assert.Equal(2, item.Quantity);
+    }
+
+    [Fact]
     public async Task AddItemAsync_ShouldUseServerSidePrice_NotClientInput()
     {
         var repository = new FakeCartRepository();

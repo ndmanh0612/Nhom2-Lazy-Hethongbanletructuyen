@@ -95,7 +95,18 @@ public class CartService : ICartService
         RunForOwnerAsync(owner, async () =>
         {
             var cart = await GetOrCreateActiveCartAsync(owner, ct);
-            cart.UpdateItemQuantity(FindItem(cart, cartItemId), request.Quantity);
+            var item = FindItem(cart, cartItemId);
+            var pricing = await _pricingContract.GetVariantPricingAsync(item.ProductVariantId, ct);
+            if (request.Quantity > item.Quantity)
+            {
+                if (pricing is null)
+                    throw new NotFoundException("Sản phẩm không còn được bán.", "PRODUCT_VARIANT_NOT_FOUND");
+                if (pricing.FlashSaleItemId is not null
+                    && (request.Quantity > (pricing.FlashPerUserLimit ?? int.MaxValue)
+                        || request.Quantity > (pricing.FlashRemaining ?? int.MaxValue)))
+                    throw new ValidationException("quantity", "Số lượng vượt giới hạn hoặc số suất flash sale còn lại.");
+            }
+            cart.UpdateItemQuantity(item, request.Quantity);
             await _cartRepository.SaveChangesAsync(ct);
             return Result.Success(ToDto(cart));
         }, ct);
