@@ -7,10 +7,17 @@ const Pages = (() => {
     const escapeHtml = UI.escapeHtml;
     const formatCurrency = UI.formatCurrency;
     const formatDate = UI.formatDate;
+    let pageRevision = 0;
+    function beginPage() {
+        const revision = ++pageRevision;
+        const hash = window.location.hash;
+        return () => revision === pageRevision && window.location.hash === hash;
+    }
 
     /* ================= HOME ================= */
 
     async function home() {
+        const isCurrentPage = beginPage();
         UI.loading('Đang tải trang chủ...');
 
         const [productResult, categories, brands] = await Promise.all([
@@ -19,6 +26,7 @@ const Pages = (() => {
             Api.catalog.brands().catch(() => [])
         ]);
 
+        if (!isCurrentPage()) return;
         const products = productResult.items || [];
 
         const categoryTiles = categories.length
@@ -122,6 +130,7 @@ const Pages = (() => {
     /* ================= PRODUCT LIST ================= */
 
     async function productList(params) {
+        const isCurrentPage = beginPage();
         UI.loading('Đang tải danh sách sản phẩm...');
 
         const query = {
@@ -141,6 +150,7 @@ const Pages = (() => {
             Api.catalog.brands().catch(() => [])
         ]);
 
+        if (!isCurrentPage()) return;
         const items = result.items || [];
         const totalPages = result.totalPages || 1;
         const currentPage = result.page || 1;
@@ -269,10 +279,12 @@ const Pages = (() => {
     /* ================= PRODUCT DETAIL ================= */
 
     async function productDetail(params) {
+        const isCurrentPage = beginPage();
         UI.loading('Đang tải chi tiết sản phẩm...');
 
         const productId = params.get('id');
         const product = await Api.catalog.product(productId);
+        if (!isCurrentPage()) return;
         const variants = product.variants || [];
         const images = [...(product.images || [])]
             .sort((a, b) => (Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0)) || (Number(a.id ?? 0) - Number(b.id ?? 0)));
@@ -595,8 +607,10 @@ const Pages = (() => {
     }
 
     async function cart() {
+        const isCurrentPage = beginPage();
         UI.loading('Đang tải giỏ hàng...');
         const cartData = await Api.cart.get();
+        if (!isCurrentPage()) return;
 
         if (!cartData.items || cartData.items.length === 0) {
             UI.render(`
@@ -712,6 +726,7 @@ const Pages = (() => {
     /* ================= CHECKOUT ================= */
 
     async function checkout() {
+        const isCurrentPage = beginPage();
         if (!Api.isAuthenticated()) {
             window.location.hash = '#/dang-nhap';
             return;
@@ -719,14 +734,13 @@ const Pages = (() => {
 
         UI.loading('Đang chuẩn bị thanh toán...');
 
-        const checkoutRoute = window.location.hash;
         const [fullCart, addressResult, profile, paymentOptions] = await Promise.all([
             Api.cart.get(),
             Api.auth.addresses().catch(() => null),
             Api.auth.profile().catch(() => null),
             Api.order.paymentOptions()
         ]);
-        if (window.location.hash !== checkoutRoute) return;
+        if (!isCurrentPage()) return;
 
         const items = selectedCartItems(fullCart);
         const cartData = { ...fullCart, items, ...cartTotals(items) };
@@ -875,6 +889,7 @@ const Pages = (() => {
     /* ================= ORDERS ================= */
 
     async function orders() {
+        const isCurrentPage = beginPage();
         if (!Api.isAuthenticated()) {
             window.location.hash = '#/dang-nhap';
             return;
@@ -882,6 +897,7 @@ const Pages = (() => {
 
         UI.loading('Đang tải đơn hàng...');
         const result = await Api.order.list({ page: 1, pageSize: 20 });
+        if (!isCurrentPage()) return;
         const items = result.items || [];
 
         if (items.length === 0) {
@@ -949,6 +965,7 @@ const Pages = (() => {
     }
 
     async function orderDetail(params) {
+        const isCurrentPage = beginPage();
         if (!Api.isAuthenticated()) {
             window.location.hash = '#/dang-nhap';
             return;
@@ -957,6 +974,7 @@ const Pages = (() => {
         UI.loading('Đang tải chi tiết đơn hàng...');
         const order = await Api.order.detail(params.get('id'));
         const payment = order.paymentMethod === 'QR' ? await Api.order.payment(order.id) : null;
+        if (!isCurrentPage()) return;
 
         const timeline = (order.statusHistories || []).map(history => `
             <div class="order-item-row" style="align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)">
@@ -1176,6 +1194,7 @@ const Pages = (() => {
     /* ================= ACCOUNT ================= */
 
     async function account() {
+        const isCurrentPage = beginPage();
         if (!Api.isAuthenticated()) {
             window.location.hash = '#/dang-nhap';
             return;
@@ -1187,6 +1206,7 @@ const Pages = (() => {
             Api.auth.profile(),
             Api.auth.addresses().catch(() => [])
         ]);
+        if (!isCurrentPage()) return;
 
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tài khoản', href: '#/tai-khoan' }])}
@@ -2664,9 +2684,11 @@ const Pages = (() => {
     }
 
     async function wishlistPage() {
+        const isCurrentPage = beginPage();
         UI.loading('Đang tải danh sách yêu thích...');
         const ids = Mock.getWishlist();
         const products = await Promise.all(ids.map(id => Api.catalog.product(id).catch(() => null)));
+        if (!isCurrentPage()) return;
         const validProducts = products.filter(Boolean);
 
         UI.render(`

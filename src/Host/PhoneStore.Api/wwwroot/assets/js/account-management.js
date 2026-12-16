@@ -1,5 +1,11 @@
 /* Recovery credentials stay in page memory, never in URLs or browser storage. */
 const AccountManagement = (() => {
+    let pageRevision = 0;
+    function beginPage() {
+        const revision = ++pageRevision;
+        const hash = window.location.hash;
+        return () => revision === pageRevision && window.location.hash === hash;
+    }
     const e = value => UI.escapeHtml(String(value ?? ''));
     const field = (name, label, type = 'text', extra = '') => `<label class="field"><span class="field__label">${label}</span><input name="${name}" type="${type}" ${extra}></label>`;
     function bindForm(id, action) {
@@ -24,6 +30,7 @@ const AccountManagement = (() => {
     const nav = '<p><a href="#/tai-khoan">Tài khoản</a> · <a href="#/quan-ly-khach-hang">Khách hàng</a> · <a href="#/nhat-ky-quan-tri">Nhật ký quản trị</a></p>';
 
     function recovery() {
+        const isCurrentPage = beginPage();
         let challengeId = null;
         let resetToken = null;
         let nextRequestAt = 0;
@@ -49,6 +56,7 @@ const AccountManagement = (() => {
         bindForm('recovery-request', async form => {
             if (Date.now() < nextRequestAt) throw new Error(`Vui lòng chờ ${Math.ceil((nextRequestAt - Date.now()) / 1000)} giây trước khi yêu cầu lại.`);
             const result = await Api.request('/auth/recovery/forgot-password', { method: 'POST', body: { email: form.email.value.trim(), channel: form.channel.value } });
+            if (!isCurrentPage()) return;
             nextRequestAt = Date.now() + 60000;
             challengeId = result.challengeId;
             resetToken = null;
@@ -60,6 +68,7 @@ const AccountManagement = (() => {
         });
         bindForm('recovery-verify', async form => {
             const result = await Api.request('/auth/recovery/verify-reset-otp', { method: 'POST', body: { challengeId, code: form.code.value.trim() } });
+            if (!isCurrentPage()) return;
             resetToken = result.resetToken;
             form.reset(); form.hidden = true;
             document.getElementById('recovery-complete').hidden = false;
@@ -79,9 +88,11 @@ const AccountManagement = (() => {
     }
 
     async function phone() {
+        const isCurrentPage = beginPage();
         if (!Api.isAuthenticated()) { window.location.hash = '#/dang-nhap'; return; }
         let challengeId;
         const profile = await Api.auth.profile();
+        if (!isCurrentPage()) return;
         UI.render(`<div class="container"><div class="auth-card"><h2>Xác minh số điện thoại</h2>
             <p>Số trong hồ sơ: ${e(profile.phone || 'Chưa có')}. ${profile.phoneVerified ? 'Đã xác minh.' : 'Chưa xác minh.'}</p>
             <p>Cập nhật số trong hồ sơ trước khi yêu cầu mã. Số đã xác minh dùng cho khôi phục bằng SMS.</p>
@@ -107,9 +118,11 @@ const AccountManagement = (() => {
     }
 
     async function customers(query = {}) {
+        const isCurrentPage = beginPage();
         if (!requireAdmin()) return;
         const filters = { search: '', sort: 'createdAt', page: 1, pageSize: 20, ...query };
         const result = await Api.request(`/admin/customers?${new URLSearchParams(filters)}`);
+        if (!isCurrentPage()) return;
         UI.render(`<div class="container">${nav}<h2>Quản lý khách hàng</h2>
             <p>Chỉ vô hiệu hóa tài khoản để giữ nguyên đơn hàng và địa chỉ. Email và vai trò không sửa tại đây.</p>
             <form id="customer-filter" class="form">
@@ -190,8 +203,10 @@ const AccountManagement = (() => {
     }
 
     async function audit(query = {}) {
+        const isCurrentPage = beginPage();
         if (!requireAdmin()) return;
         const result = await Api.request(`/admin/audit?${new URLSearchParams({ page: 1, pageSize: 20, ...query })}`);
+        if (!isCurrentPage()) return;
         UI.render(`<div class="container">${nav}<h2>Nhật ký quản trị</h2>
             <form id="audit-filter" class="form">
                 ${field('actorId', 'ID người thực hiện', 'number', 'min="1"')}

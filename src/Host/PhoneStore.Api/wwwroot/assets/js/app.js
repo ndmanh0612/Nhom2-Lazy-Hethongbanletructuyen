@@ -101,7 +101,10 @@ const App = (() => {
         { pattern: '/yeu-thich', handler: Pages.wishlistPage }
     ];
 
+    let routeRevision = 0;
     async function route() {
+        const revision = ++routeRevision;
+        const routeHash = window.location.hash;
         const { path, segments, query } = parseHash();
         if (!AUTH_PATHS.includes(path)) {
             returnTo = window.location.hash || '#/';
@@ -149,6 +152,7 @@ const App = (() => {
                 query
             });
         } catch (error) {
+            if (revision !== routeRevision || window.location.hash !== routeHash) return;
             console.error(error);
             if (error && error.status === 401) {
                 // Phiên hết hạn giữa chừng → đưa về đăng nhập, sau đó quay lại trang này.
