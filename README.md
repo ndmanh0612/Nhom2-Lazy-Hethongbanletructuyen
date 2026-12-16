@@ -1,5 +1,10 @@
 # 📱 PhoneStore Backend - Modular Monolith
 
+> Bảo mật runtime: triển khai với .NET / ASP.NET Core **10.0.16 hoặc bản vá mới hơn**.
+> Docker runtime đã ghim 10.0.16 và dependency `Microsoft.Bcl.Cryptography` được nâng lên 10.0.16
+> theo [GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg).
+> Khi chạy ngoài Docker, cần cập nhật runtime trên máy chủ; thay package không thay thế việc cập nhật runtime.
+
 > Bổ sung FR-03/FR-15: [Tài khoản và Quản trị](docs/auth/ACCOUNT-ADMIN-COMPLETION.md),
 > [kết quả kiểm chứng](docs/auth/ACCOUNT-ADMIN-VALIDATION.md).
 > Bổ sung tiếp: [OTP email/SMS, khách hàng và audit database](docs/auth/RECOVERY-CUSTOMERS-AUDIT.md).
