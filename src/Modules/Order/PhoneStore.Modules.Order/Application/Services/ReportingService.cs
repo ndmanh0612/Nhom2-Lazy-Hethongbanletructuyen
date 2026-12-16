@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PhoneStore.BuildingBlocks.Common;
+using PhoneStore.BuildingBlocks.Exceptions;
 using PhoneStore.BuildingBlocks.Contracts.Inventory;
 using PhoneStore.BuildingBlocks.Domain;
 using PhoneStore.Modules.Order.Application.DTOs;
@@ -51,18 +52,22 @@ public class ReportingService : IReportingService
         DateTimeOffset? toDate,
         CancellationToken cancellationToken = default)
     {
+        if (fromDate > toDate)
+            throw new ValidationException("toDate", "Đến ngày phải lớn hơn hoặc bằng từ ngày.");
+        var fromUtc = fromDate?.ToUniversalTime();
+        var toUtc = toDate?.ToUniversalTime();
         var query = _dbContext.Orders
             .AsNoTracking()
             .Where(o => o.Status == OrderStatus.DELIVERED);
 
         if (fromDate.HasValue)
         {
-            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) >= fromUtc!.Value);
         }
 
         if (toDate.HasValue)
         {
-            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toDate.Value);
+            query = query.Where(o => (o.PaymentMethod == "QR" ? o.DeliveredAt ?? o.CreatedAt : o.CollectedAt ?? o.DeliveredAt ?? o.CreatedAt) <= toUtc!.Value);
         }
 
         // Tính SUM / COUNT ngay trên PostgreSQL, không kéo từng đơn về RAM.

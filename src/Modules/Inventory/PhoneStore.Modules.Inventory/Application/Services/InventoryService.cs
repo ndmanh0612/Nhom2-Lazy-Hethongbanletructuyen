@@ -179,6 +179,9 @@ public class InventoryService : IInventoryService
         if (((long)page - 1) * pageSize > int.MaxValue)
             throw new ValidationException("page", "Số trang vượt quá giới hạn cho phép.");
 
+        if (query.FromDate > query.ToDate)
+            throw new ValidationException("toDate", "Đến ngày phải lớn hơn hoặc bằng từ ngày.");
+
         var baseQuery = _dbContext.StockMovements.AsNoTracking();
 
         if (query.ProductVariantId.HasValue)
@@ -205,13 +208,13 @@ public class InventoryService : IInventoryService
 
         if (query.FromDate.HasValue)
         {
-            var fromDate = query.FromDate.Value;
+            var fromDate = query.FromDate.Value.ToUniversalTime();
             baseQuery = baseQuery.Where(m => m.CreatedAt >= fromDate);
         }
 
         if (query.ToDate.HasValue)
         {
-            var toDate = query.ToDate.Value;
+            var toDate = query.ToDate.Value.ToUniversalTime();
             baseQuery = baseQuery.Where(m => m.CreatedAt <= toDate);
         }
 
