@@ -63,6 +63,7 @@ public class ProductStock : BaseEntity<long>
             throw new ArgumentException("Số lượng hoàn trả phải lớn hơn 0.", nameof(quantity));
         }
 
+        EnsureCapacity(quantity);
         StockQuantity += quantity;
         Touch();
     }
@@ -77,6 +78,7 @@ public class ProductStock : BaseEntity<long>
             throw new ArgumentException("Số lượng nhập kho phải lớn hơn 0.", nameof(quantity));
         }
 
+        EnsureCapacity(quantity);
         StockQuantity += quantity;
         Touch();
         return quantity;
@@ -94,6 +96,7 @@ public class ProductStock : BaseEntity<long>
             throw new ArgumentException("Số lượng điều chỉnh không được bằng 0.", nameof(delta));
         }
 
+        EnsureCapacity(delta);
         var newQuantity = StockQuantity + delta;
         if (newQuantity < 0)
         {
@@ -106,5 +109,11 @@ public class ProductStock : BaseEntity<long>
         StockQuantity = newQuantity;
         Touch();
         return delta;
+    }
+
+    private void EnsureCapacity(int delta)
+    {
+        if ((long)StockQuantity + delta > int.MaxValue)
+            throw new ValidationException("quantity", "Số lượng tồn kho vượt giới hạn cho phép.");
     }
 }
