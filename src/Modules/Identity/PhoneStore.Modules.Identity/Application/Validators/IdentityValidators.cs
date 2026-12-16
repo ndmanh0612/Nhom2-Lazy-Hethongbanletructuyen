@@ -256,6 +256,8 @@ public class ResetPasswordWithOtpRequestValidator : AppValidator<ResetPasswordWi
             .NotEmpty()
             .MinimumLength(8)
             .MaximumLength(72)
+            .Must(value => value is null || Encoding.UTF8.GetByteCount(value) <= 72)
+            .WithMessage("Mật khẩu không được vượt quá 72 byte UTF-8.")
             .Matches(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$")
             .WithMessage("Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.");
     }
@@ -266,7 +268,7 @@ public class UpdateAddressRequestValidator : AppValidator<UpdateAddressRequest>
     public UpdateAddressRequestValidator()
     {
         RuleFor(request => request.ReceiverName).NotEmpty().MaximumLength(100);
-        RuleFor(request => request.ReceiverPhone).NotEmpty().Matches(@"^(0|\+84)\d{8,11}$");
+        RuleFor(request => request.ReceiverPhone).NotEmpty().Matches(VietnamRules.MobilePhone);
         RuleFor(request => request.AddressText).NotEmpty().MaximumLength(500);
     }
 }
