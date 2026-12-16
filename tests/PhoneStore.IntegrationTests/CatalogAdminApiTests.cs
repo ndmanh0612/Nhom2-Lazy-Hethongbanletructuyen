@@ -68,6 +68,31 @@ public class CatalogAdminApiTests : IAsyncLifetime
         (await customer.GetAsync($"/api/v1/admin/products/{id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task Product_update_persists_selected_category_brand_and_empty_specifications()
+    {
+        var (categoryId, brandId) = await GetCatalogReferenceIdsAsync();
+        var suffix = Guid.NewGuid().ToString("N");
+        var createdCategory = await _adminClient.PostAsJsonAsync("/api/v1/admin/categories", new { name = $"Category {suffix}" });
+        var createdBrand = await _adminClient.PostAsJsonAsync("/api/v1/admin/brands", new { name = $"Brand {suffix}" });
+        createdCategory.EnsureSuccessStatusCode();
+        createdBrand.EnsureSuccessStatusCode();
+        var nextCategory = (await createdCategory.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt64();
+        var nextBrand = (await createdBrand.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt64();
+        var create = await _adminClient.PostAsJsonAsync("/api/v1/admin/products",
+            new { categoryId, brandId, name = $"Metadata {suffix}", description = "Test", specificationsJson = "{}", isActive = false });
+        create.EnsureSuccessStatusCode();
+        var id = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt64();
+        var update = await _adminClient.PutAsJsonAsync($"/api/v1/admin/products/{id}",
+            new { categoryId = nextCategory, brandId = nextBrand, name = $"Changed {suffix}",
+                description = "Changed", specificationsJson = (string?)null, isActive = false });
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+        var persisted = await ApiTestHelper.GetDataAsync(_adminClient, $"/api/v1/admin/products/{id}");
+        persisted.GetProperty("categoryId").GetInt64().Should().Be(nextCategory);
+        persisted.GetProperty("brandId").GetInt64().Should().Be(nextBrand);
+        persisted.GetProperty("specificationsJson").GetString().Should().Be("{}");
+    }
+
     private sealed class TestImageStorage : IFileStorageService
     {
         public byte[]? Uploaded { get; private set; }

@@ -613,6 +613,7 @@ public class CatalogService : ICatalogService
 
         await EnsureCategoryAndBrandExistAsync(request.CategoryId, request.BrandId, cancellationToken);
 
+        product.UpdateClassification(request.CategoryId, request.BrandId);
         product.UpdateInfo(request.Name, request.Description, request.SpecificationsJson, request.IsActive);
         await _dbContext.SaveChangesAsync(cancellationToken);
 

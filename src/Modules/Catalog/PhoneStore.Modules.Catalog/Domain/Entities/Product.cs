@@ -44,11 +44,18 @@ public class Product : AggregateRoot<long>
         _images.Add(image);
     }
 
-    public void UpdateInfo(string name, string description, string specificationsJson, bool isActive)
+    public void UpdateClassification(long categoryId, long brandId)
+    {
+        CategoryId = categoryId;
+        BrandId = brandId;
+        Touch();
+    }
+
+    public void UpdateInfo(string name, string description, string? specificationsJson, bool isActive)
     {
         Name = name.Trim();
         Description = description.Trim();
-        SpecificationsJson = specificationsJson;
+        SpecificationsJson = string.IsNullOrWhiteSpace(specificationsJson) ? "{}" : specificationsJson;
         IsActive = isActive;
         Touch();
     }
