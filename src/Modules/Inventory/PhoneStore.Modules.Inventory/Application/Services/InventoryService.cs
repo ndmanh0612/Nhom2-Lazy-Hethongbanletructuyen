@@ -176,6 +176,8 @@ public class InventoryService : IInventoryService
     {
         var page = query.Page < 1 ? 1 : query.Page;
         var pageSize = query.PageSize is < 1 or > 100 ? 20 : query.PageSize;
+        if (((long)page - 1) * pageSize > int.MaxValue)
+            throw new ValidationException("page", "Số trang vượt quá giới hạn cho phép.");
 
         var baseQuery = _dbContext.StockMovements.AsNoTracking();
 

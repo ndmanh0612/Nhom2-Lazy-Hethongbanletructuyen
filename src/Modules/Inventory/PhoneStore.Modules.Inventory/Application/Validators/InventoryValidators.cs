@@ -69,6 +69,9 @@ public class StockMovementFilterQueryValidator : AppValidator<StockMovementFilte
     public StockMovementFilterQueryValidator()
     {
         RuleFor(query => query.Page)
+            .Must((query, page) => ((long)page - 1) * query.PageSize <= int.MaxValue)
+            .WithMessage("Số trang vượt quá giới hạn cho phép.");
+        RuleFor(query => query.Page)
             .GreaterThanOrEqualTo(1)
             .WithMessage("Số trang phải bắt đầu từ 1.");
 

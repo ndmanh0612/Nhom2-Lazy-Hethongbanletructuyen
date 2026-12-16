@@ -313,7 +313,7 @@ public class CatalogService : ICatalogService
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (query.Page < 1)
+        if (query.Page < 1 || ((long)query.Page - 1) * query.PageSize > int.MaxValue)
         {
             errors["Page"] = ["Số trang phải lớn hơn hoặc bằng 1."];
         }
@@ -716,6 +716,8 @@ public class CatalogService : ICatalogService
     {
         var page = query.Page < 1 ? 1 : query.Page;
         var pageSize = query.PageSize is < 1 or > 100 ? 50 : query.PageSize;
+        if (((long)page - 1) * pageSize > int.MaxValue)
+            throw new ValidationException("page", "Số trang vượt quá giới hạn cho phép.");
 
         var baseQuery = _dbContext.ProductVariants.AsNoTracking();
 
