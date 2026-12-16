@@ -31,7 +31,12 @@ public sealed class CompleteRecoveryRequestValidator : AppValidator<CompleteReco
 }
 public sealed class VerifyPhoneRequestValidator : AppValidator<VerifyPhoneRequest>
 {
-    public VerifyPhoneRequestValidator() => RuleFor(x => new LoginRequest("valid@example.com", x.CurrentPassword)).SetValidator(new LoginRequestValidator());
+    public VerifyPhoneRequestValidator()
+    {
+        RuleFor(x => x.CurrentPassword).NotEmpty().MaximumLength(72)
+            .Must(value => value is null || System.Text.Encoding.UTF8.GetByteCount(value) <= 72)
+            .WithMessage("Mật khẩu hiện tại không được để trống và tối đa 72 byte UTF-8.");
+    }
 }
 public sealed class ConfirmPhoneRequestValidator : AppValidator<ConfirmPhoneRequest>
 {
