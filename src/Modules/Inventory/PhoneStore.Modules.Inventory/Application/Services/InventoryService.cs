@@ -61,7 +61,10 @@ public class InventoryService : IInventoryService
         return Result.Success(new StockDto(stock.ProductVariantId, stock.StockQuantity, stock.UpdatedAt));
     }
 
-    public async Task<Result<StockDto>> ImportStockAsync(
+    public Task<Result<StockDto>> ImportStockAsync(ImportStockRequest request, long? performedBy, CancellationToken cancellationToken = default) =>
+        WriteStockAsync(request.ProductVariantId, () => ImportStockCoreAsync(request, performedBy, cancellationToken), cancellationToken);
+
+    private async Task<Result<StockDto>> ImportStockCoreAsync(
         ImportStockRequest request,
         long? performedBy,
         CancellationToken cancellationToken = default)
@@ -104,6 +107,9 @@ public class InventoryService : IInventoryService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            foreach (var id in request.Items.Select(item => item.ProductVariantId).Distinct().Order())
+                await LockStockAsync(id, cancellationToken);
+
             var results = new List<StockDto>(request.Items.Count);
             foreach (var item in request.Items)
             {
@@ -123,7 +129,10 @@ public class InventoryService : IInventoryService
         }
     }
 
-    public async Task<Result<StockDto>> AdjustStockAsync(
+    public Task<Result<StockDto>> AdjustStockAsync(AdjustStockRequest request, long? performedBy, CancellationToken cancellationToken = default) =>
+        WriteStockAsync(request.ProductVariantId, () => AdjustStockCoreAsync(request, performedBy, cancellationToken), cancellationToken);
+
+    private async Task<Result<StockDto>> AdjustStockCoreAsync(
         AdjustStockRequest request,
         long? performedBy,
         CancellationToken cancellationToken = default)
@@ -238,6 +247,43 @@ public class InventoryService : IInventoryService
             .ToListAsync(cancellationToken);
 
         return Result.Success<IReadOnlyList<StockDto>>(stocks);
+    }
+
+    private async Task<T> WriteStockAsync<T>(long variantId, Func<Task<T>> operation, CancellationToken ct)
+    {
+        if (_dbContext.Database.CurrentTransaction is not null)
+        {
+            await LockStockAsync(variantId, ct);
+            return await operation();
+        }
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await LockStockAsync(variantId, ct);
+            var result = await operation();
+            await transaction.CommitAsync(ct);
+            return result;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            _dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    private async Task LockStockAsync(long variantId, CancellationToken ct)
+    {
+        // Cover an absent row; row locks also coordinate checkout.
+        var key = $"inventory:stock:{variantId}";
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM inventory.product_stocks WHERE \"ProductVariantId\" = {variantId} FOR UPDATE", ct);
+        var tracked = _dbContext.ChangeTracker.Entries<ProductStock>()
+            .SingleOrDefault(entry => entry.Entity.ProductVariantId == variantId);
+        if (tracked is not null && tracked.State != EntityState.Added)
+            await tracked.ReloadAsync(ct);
     }
 
     private async Task<ProductStock> GetOrCreateStockAsync(long productVariantId, CancellationToken cancellationToken)
