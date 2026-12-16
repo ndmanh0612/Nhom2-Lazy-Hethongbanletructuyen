@@ -37,6 +37,25 @@ test('search button and Enter both navigate with encoded search text', () => {
     assert.equal(w.location.hash, clicked); dom.window.close();
 });
 
+test('quick login serializes submissions and enables retry after failure', async () => {
+    const { w, node, submit, dom } = setup();
+    try {
+        let calls = 0, reject;
+        w.Api.auth.login = () => { calls++; return new Promise((_, fail) => { reject = fail; }); };
+        w.App.bindQuickLogin();
+        const form = node('#quick-login-form');
+        form.elements.email.value = 'owner@example.com'; form.elements.password.value = 'Password123';
+        submit(form); submit(form);
+        assert.equal(calls, 1);
+        assert.equal(form.querySelector('[type="submit"]').disabled, true);
+        reject(new Error('Try again')); await tick();
+        assert.equal(form.querySelector('[type="submit"]').disabled, false);
+        assert.equal(form.elements.email.value, 'owner@example.com');
+        submit(form); assert.equal(calls, 2);
+        reject(new Error('Try again')); await tick();
+    } finally { dom.window.close(); }
+});
+
 test('quick login popup has a working password toggle and hides again on reset', () => {
     const { w, node, dom } = setup(); w.App.bindQuickLogin(); w.App.openQuickLogin();
     const input = node('#quick-login-form [name="password"]'); input.value = 'Secret123';

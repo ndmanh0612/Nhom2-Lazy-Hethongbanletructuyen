@@ -269,6 +269,9 @@ const App = (() => {
         quickLogin.addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.target;
+            const button = form.querySelector('[type="submit"]');
+            if (button.disabled) return;
+            button.disabled = true;
             try {
                 await Api.auth.login(form.elements.email.value.trim(), form.elements.password.value);
                 UI.closeModal('quick-login-modal');
@@ -278,6 +281,8 @@ const App = (() => {
                 route();
             } catch (error) {
                 validation.showApiError(error);
+            } finally {
+                button.disabled = false;
             }
         });
     }
