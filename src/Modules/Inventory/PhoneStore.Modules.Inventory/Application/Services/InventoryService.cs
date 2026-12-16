@@ -101,19 +101,26 @@ public class InventoryService : IInventoryService
             throw new ValidationException("items", "Danh sách nhập kho không được để trống.");
         }
 
-        var results = new List<StockDto>(request.Items.Count);
-
-        foreach (var item in request.Items)
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
         {
-            var result = await ImportStockAsync(
-                item with { Note = item.Note ?? request.Note },
-                performedBy,
-                cancellationToken);
+            var results = new List<StockDto>(request.Items.Count);
+            foreach (var item in request.Items)
+            {
+                var result = await ImportStockAsync(
+                    item with { Note = item.Note ?? request.Note }, performedBy, cancellationToken);
+                results.Add(result.Value);
+            }
 
-            results.Add(result.Value);
+            await transaction.CommitAsync(cancellationToken);
+            return Result.Success<IReadOnlyList<StockDto>>(results);
         }
-
-        return Result.Success<IReadOnlyList<StockDto>>(results);
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            _dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     public async Task<Result<StockDto>> AdjustStockAsync(
