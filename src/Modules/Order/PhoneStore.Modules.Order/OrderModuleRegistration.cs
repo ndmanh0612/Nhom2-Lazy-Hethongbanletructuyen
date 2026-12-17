@@ -1,4 +1,5 @@
 using PhoneStore.Modules.Order.Infrastructure.Outbox;
+using PhoneStore.BuildingBlocks.Infrastructure.Email;
 using PhoneStore.BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ using PhoneStore.Modules.Order.Application.Authorization;
 using PhoneStore.Modules.Order.Application.Services;
 using PhoneStore.Modules.Order.Infrastructure.Persistence;
 using PhoneStore.Modules.Order.Infrastructure.Repositories;
+using PhoneStore.Modules.Order.Infrastructure.Services;
 using PhoneStore.Modules.Order.Application.Payments;
 
 namespace PhoneStore.Modules.Order;
@@ -24,6 +26,9 @@ public static class OrderModuleRegistration
             .Validate(options => options.IsValid(), "Payments:SePay: API key không hợp lệ.")
             .ValidateOnStart();
         services.AddScoped<PaymentService>();
+
+        services.Configure<SmtpEmailOptions>(configuration.GetSection(SmtpEmailOptions.SectionName));
+        services.AddScoped<IOrderConfirmationEmailSender, SmtpOrderConfirmationEmailSender>();
 
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IOrderService, OrderService>();

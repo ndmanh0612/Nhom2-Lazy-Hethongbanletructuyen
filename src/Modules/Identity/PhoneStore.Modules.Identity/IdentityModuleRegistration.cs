@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using PhoneStore.BuildingBlocks.Application;
+using PhoneStore.BuildingBlocks.Contracts.Identity;
 using PhoneStore.BuildingBlocks.Infrastructure.Identity;
 using PhoneStore.Modules.Identity.Application.Services;
 using PhoneStore.Modules.Identity.Infrastructure.Persistence;
@@ -31,6 +32,7 @@ public static class IdentityModuleRegistration
 
         services.AddScoped<IdentityService>();
         services.AddScoped<IIdentityService>(provider => provider.GetRequiredService<IdentityService>());
+        services.AddScoped<ICustomerContactContract, CustomerContactContract>();
         services.AddScoped<AccountRecoveryService>();
         services.Configure<RecoveryOptions>(configuration.GetSection("Recovery"));
         services.AddHttpClient("identity-sms").ConfigurePrimaryHttpMessageHandler(() =>

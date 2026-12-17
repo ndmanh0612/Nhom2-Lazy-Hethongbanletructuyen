@@ -2,12 +2,14 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PhoneStore.Modules.Order.Application.Payments;
 using PhoneStore.BuildingBlocks.Application;
 using PhoneStore.BuildingBlocks.Common;
 using PhoneStore.BuildingBlocks.Contracts.Cart;
 using PhoneStore.BuildingBlocks.Contracts.Catalog;
+using PhoneStore.BuildingBlocks.Contracts.Identity;
 using PhoneStore.BuildingBlocks.Contracts.Inventory;
 using PhoneStore.BuildingBlocks.Contracts.Order;
 using PhoneStore.BuildingBlocks.Domain;
@@ -58,6 +60,9 @@ public class OrderService : IOrderService
     private readonly ICheckoutTransaction _transaction;
     private readonly IAuthorizationService _authorizationService;
     private readonly BankTransferOptions _paymentOptions;
+    private readonly ICustomerContactContract? _customerContactContract;
+    private readonly IOrderConfirmationEmailSender? _orderConfirmationEmailSender;
+    private readonly ILogger<OrderService>? _logger;
 
     public OrderService(
         IOrderRepository orderRepository,
@@ -67,7 +72,10 @@ public class OrderService : IOrderService
         IFlashSaleContract flashSaleContract,
         ICheckoutTransaction transaction,
         IAuthorizationService authorizationService,
-        IOptions<BankTransferOptions> paymentOptions)
+        IOptions<BankTransferOptions> paymentOptions,
+        ICustomerContactContract? customerContactContract = null,
+        IOrderConfirmationEmailSender? orderConfirmationEmailSender = null,
+        ILogger<OrderService>? logger = null)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
@@ -77,6 +85,9 @@ public class OrderService : IOrderService
         _transaction = transaction;
         _authorizationService = authorizationService;
         _paymentOptions = paymentOptions.Value;
+        _customerContactContract = customerContactContract;
+        _orderConfirmationEmailSender = orderConfirmationEmailSender;
+        _logger = logger;
     }
 
     /// <summary>
@@ -107,6 +118,7 @@ public class OrderService : IOrderService
                 var order = await _transaction.ExecuteAsync(
                     () => PlaceOrderAsync(customerId, request, cancellationToken),
                     cancellationToken);
+                await TrySendOrderConfirmationEmailAsync(customerId, order, cancellationToken);
                 return Result.Success(ToDto(order));
             }
             catch (DbUpdateException exception) when (OrderNumberConflict.IsOrderNumberUniqueViolation(exception))
@@ -128,6 +140,32 @@ public class OrderService : IOrderService
     /// giữ tồn kho, giữ suất flash sale và đánh dấu giỏ đã chuyển thành đơn. Lỗi ở bất kỳ
     /// bước nào (kể cả trùng mã đơn) đều rollback cả transaction.
     /// </summary>
+    private async Task TrySendOrderConfirmationEmailAsync(
+        long customerId,
+        OrderEntity order,
+        CancellationToken cancellationToken)
+    {
+        if (_orderConfirmationEmailSender?.IsConfigured != true || _customerContactContract is null)
+            return;
+
+        try
+        {
+            var customer = await _customerContactContract.GetCustomerContactAsync(customerId, cancellationToken);
+            if (customer is null || string.IsNullOrWhiteSpace(customer.Email))
+                return;
+
+            await _orderConfirmationEmailSender.SendAsync(
+                customer.Email,
+                customer.FullName,
+                order,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Không thể gửi email xác nhận đơn hàng {OrderNumber} cho khách {CustomerId}.", order.OrderNumber, customerId);
+        }
+    }
+
     private async Task<OrderEntity> PlaceOrderAsync(
         long customerId,
         CheckoutRequest request,
