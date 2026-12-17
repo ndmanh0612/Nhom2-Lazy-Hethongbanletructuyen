@@ -1843,7 +1843,6 @@ const Pages = (() => {
                         <label class="field"><span class="field__label">Email</span><input type="email" name="email" required placeholder="ban@email.com" autocomplete="username"></label>
                         <label class="field"><span class="field__label">Mật khẩu</span><input type="password" name="password" required placeholder="••••••••" autocomplete="current-password"></label>
                         <div class="form__error" id="login-error" hidden></div>
-                        <a href="#/quen-mat-khau">Quên mật khẩu?</a>
                         <button class="btn btn--primary btn--block" type="submit">Đăng nhập</button>
                         <p class="form__hint"><a href="#/quen-mat-khau">Quên mật khẩu?</a></p>
                         <p class="form__hint">Chưa có tài khoản? <a href="#/dang-ky">Đăng ký ngay</a></p>
@@ -1897,20 +1896,31 @@ const Pages = (() => {
                     </div>
                 </div>`);
 
-            document.getElementById('forgot-form').addEventListener('submit', async event => {
-                event.preventDefault();
-                const form = event.target;
-                const errorBox = document.getElementById('forgot-error');
-                const email = form.elements.email.value.trim();
-                errorBox.hidden = true;
+            const forgotForm = document.getElementById('forgot-form');
+            const forgotValidation = UI.bindFormValidation(forgotForm, undefined, input => {
+                const email = input.value.trim();
+                if (!email) return 'Vui lòng nhập email.';
+                return VN_RULES.email.test(email) ? '' : 'Email không hợp lệ. Ví dụ: ban@email.com';
+            });
 
-                if (!email || !VN_RULES.email.test(email)) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = 'Vui lòng nhập email hợp lệ.';
+            forgotForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                forgotValidation.clear();
+                const emailInput = forgotForm.elements.email;
+                const email = emailInput.value.trim();
+
+                if (!email) {
+                    forgotValidation.setField(emailInput, 'Vui lòng nhập email.');
+                    emailInput.focus();
+                    return;
+                }
+                if (!VN_RULES.email.test(email)) {
+                    forgotValidation.setField(emailInput, 'Email không hợp lệ. Ví dụ: ban@email.com');
+                    emailInput.focus();
                     return;
                 }
 
-                const button = form.querySelector('button[type="submit"]');
+                const button = forgotForm.querySelector('button[type="submit"]');
                 button.disabled = true;
                 try {
                     const res = await Api.auth.forgotPassword(email);
@@ -1918,8 +1928,7 @@ const Pages = (() => {
                     UI.toast(res.message || 'Đã gửi mã xác nhận.', 'success');
                     renderStep2(res.devOtp || '');
                 } catch (error) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = formatAuthError(error);
+                    forgotValidation.showApiError(error);
                     button.disabled = false;
                 }
             });
@@ -1963,6 +1972,30 @@ const Pages = (() => {
             const form = document.getElementById('reset-form');
             addPasswordToggles(form);
 
+            const resetValidation = UI.bindFormValidation(form, undefined, input => {
+                switch (input.name) {
+                    case 'code': {
+                        const code = input.value.trim();
+                        if (!code) return 'Vui lòng nhập mã xác nhận.';
+                        return /^\d{6}$/.test(code) ? '' : 'Mã xác nhận phải gồm đúng 6 chữ số.';
+                    }
+                    case 'newPassword': {
+                        const pwd = input.value;
+                        if (!pwd) return 'Vui lòng nhập mật khẩu mới.';
+                        if (pwd.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(pwd)) {
+                            return 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.';
+                        }
+                        return '';
+                    }
+                    case 'confirmPassword': {
+                        if (!input.value) return 'Vui lòng nhập lại mật khẩu mới.';
+                        return input.value === form.elements.newPassword.value ? '' : 'Mật khẩu nhập lại không khớp.';
+                    }
+                    default:
+                        return input.validationMessage;
+                }
+            });
+
             document.getElementById('btn-resend-otp').addEventListener('click', event => {
                 event.preventDefault();
                 renderStep1();
@@ -1970,26 +2003,42 @@ const Pages = (() => {
 
             form.addEventListener('submit', async event => {
                 event.preventDefault();
-                const errorBox = document.getElementById('reset-error');
-                errorBox.hidden = true;
+                resetValidation.clear();
 
-                const code = form.code.value.trim();
-                const newPassword = form.newPassword.value;
-                const confirmPassword = form.confirmPassword.value;
+                const codeInput = form.elements.code;
+                const newPwdInput = form.elements.newPassword;
+                const confirmInput = form.elements.confirmPassword;
+                const code = codeInput.value.trim();
+                const newPassword = newPwdInput.value;
+                const confirmPassword = confirmInput.value;
 
-                if (!/^\d{6}$/.test(code)) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = 'Mã xác nhận phải gồm đúng 6 chữ số.';
-                    return;
+                let firstInvalid = null;
+                if (!code) {
+                    resetValidation.setField(codeInput, 'Vui lòng nhập mã xác nhận.');
+                    firstInvalid ||= codeInput;
+                } else if (!/^\d{6}$/.test(code)) {
+                    resetValidation.setField(codeInput, 'Mã xác nhận phải gồm đúng 6 chữ số.');
+                    firstInvalid ||= codeInput;
                 }
-                if (newPassword.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(newPassword)) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.';
-                    return;
+
+                if (!newPassword) {
+                    resetValidation.setField(newPwdInput, 'Vui lòng nhập mật khẩu mới.');
+                    firstInvalid ||= newPwdInput;
+                } else if (newPassword.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(newPassword)) {
+                    resetValidation.setField(newPwdInput, 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.');
+                    firstInvalid ||= newPwdInput;
                 }
-                if (newPassword !== confirmPassword) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = 'Mật khẩu nhập lại không khớp.';
+
+                if (!confirmPassword) {
+                    resetValidation.setField(confirmInput, 'Vui lòng nhập lại mật khẩu mới.');
+                    firstInvalid ||= confirmInput;
+                } else if (newPassword !== confirmPassword) {
+                    resetValidation.setField(confirmInput, 'Mật khẩu nhập lại không khớp.');
+                    firstInvalid ||= confirmInput;
+                }
+
+                if (firstInvalid) {
+                    firstInvalid.focus();
                     return;
                 }
 
@@ -2000,8 +2049,7 @@ const Pages = (() => {
                     UI.toast('Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.', 'success');
                     window.location.hash = '#/dang-nhap';
                 } catch (error) {
-                    errorBox.hidden = false;
-                    errorBox.textContent = formatAuthError(error);
+                    resetValidation.showApiError(error);
                     button.disabled = false;
                 }
             });
