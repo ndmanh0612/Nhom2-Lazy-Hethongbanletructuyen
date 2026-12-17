@@ -1272,16 +1272,22 @@ const Pages = (() => {
                 </div>
 
                 <div id="tab-password" class="tab-panel" hidden>
-                    <div class="panel" style="max-width:460px">
+                    <div class="panel">
                         <div class="panel__head">Đổi mật khẩu</div>
                         <div class="panel__body">
-                            <form class="form" id="password-form">
+                            <form class="form" id="password-form" novalidate>
                                 <label class="field"><span class="field__label">Mật khẩu hiện tại *</span><input type="password" name="currentPassword" required autocomplete="current-password"></label>
-                                <label class="field">
-                                    <span class="field__label">Mật khẩu mới *</span>
-                                    <input type="password" name="newPassword" required minlength="8" autocomplete="new-password">
-                                    <span class="field__hint">Tối thiểu 8 ký tự, gồm chữ và số.</span>
-                                </label>
+                                <div class="form__grid-2">
+                                    <label class="field">
+                                        <span class="field__label">Mật khẩu mới *</span>
+                                        <input type="password" name="newPassword" required minlength="8" autocomplete="new-password">
+                                        <span class="field__hint">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số.</span>
+                                    </label>
+                                    <label class="field">
+                                        <span class="field__label">Xác nhận mật khẩu mới *</span>
+                                        <input type="password" name="confirmPassword" required minlength="8" autocomplete="new-password">
+                                    </label>
+                                </div>
                                 <div class="form__error" id="password-error" hidden></div>
                                 <button class="btn btn--primary" type="submit" style="align-self:flex-start">Đổi mật khẩu</button>
                             </form>
@@ -1370,19 +1376,71 @@ const Pages = (() => {
             finally { button.disabled = false; }
         }));
 
-        document.getElementById('password-form').addEventListener('submit', async event => {
+        const passwordForm = document.getElementById('password-form');
+        const passwordErrorBox = document.getElementById('password-error');
+        const passwordValidation = UI.bindFormValidation(passwordForm, passwordErrorBox, input => {
+            switch (input.name) {
+                case 'currentPassword':
+                    return input.value ? '' : 'Vui lòng nhập mật khẩu hiện tại.';
+                case 'newPassword': {
+                    const pwd = input.value;
+                    if (!pwd) return 'Vui lòng nhập mật khẩu mới.';
+                    if (pwd.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(pwd)) {
+                        return 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.';
+                    }
+                    return '';
+                }
+                case 'confirmPassword': {
+                    if (!input.value) return 'Vui lòng nhập lại mật khẩu mới.';
+                    return input.value === passwordForm.elements.newPassword.value ? '' : 'Mật khẩu nhập lại không khớp.';
+                }
+                default:
+                    return input.validationMessage;
+            }
+        });
+        passwordForm.addEventListener('submit', async event => {
             event.preventDefault();
-            const form = event.target;
-            const errorBox = document.getElementById('password-error');
+            passwordValidation.clear();
+            const currentInput = passwordForm.elements.currentPassword;
+            const newPwdInput = passwordForm.elements.newPassword;
+            const confirmInput = passwordForm.elements.confirmPassword;
+            const currentPassword = currentInput.value;
+            const newPassword = newPwdInput.value;
+            const confirmPassword = confirmInput.value;
+
+            let firstInvalid = null;
+            if (!currentPassword) {
+                passwordValidation.setField(currentInput, 'Vui lòng nhập mật khẩu hiện tại.');
+                firstInvalid ||= currentInput;
+            }
+            if (!newPassword) {
+                passwordValidation.setField(newPwdInput, 'Vui lòng nhập mật khẩu mới.');
+                firstInvalid ||= newPwdInput;
+            } else if (newPassword.length < 8 || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S+$/.test(newPassword)) {
+                passwordValidation.setField(newPwdInput, 'Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và không chứa khoảng trắng.');
+                firstInvalid ||= newPwdInput;
+            }
+            if (!confirmPassword) {
+                passwordValidation.setField(confirmInput, 'Vui lòng nhập lại mật khẩu mới.');
+                firstInvalid ||= confirmInput;
+            } else if (newPassword !== confirmPassword) {
+                passwordValidation.setField(confirmInput, 'Mật khẩu nhập lại không khớp.');
+                firstInvalid ||= confirmInput;
+            }
+            if (firstInvalid) {
+                firstInvalid.focus();
+                return;
+            }
+
             try {
-                await Api.auth.changePassword(form.currentPassword.value, form.newPassword.value);
-                errorBox.hidden = true;
-                form.reset();
+                await Api.auth.changePassword(currentPassword, newPassword);
+                passwordValidation.clear();
+                passwordForm.reset();
                 UI.toast('Đổi mật khẩu thành công. Mọi phiên đã bị thu hồi, vui lòng đăng nhập lại.', 'success');
                 window.location.hash = '#/dang-nhap';
             } catch (error) {
-                errorBox.hidden = false;
-                errorBox.textContent = error.message;
+                passwordErrorBox.hidden = false;
+                passwordErrorBox.textContent = error.message;
             }
         });
 
