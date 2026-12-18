@@ -923,15 +923,76 @@ const Pages = (() => {
                                 </div>
                                 <b>${formatCurrency(item.subtotal)}</b>
                             </div>`).join('')}
+                        <div style="margin:12px 0;padding-top:12px;border-top:1px solid var(--line)">
+                            <div style="display:flex;gap:8px;align-items:center">
+                                <input id="checkout-coupon-input" placeholder="Nhập mã giảm giá" style="flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:8px;text-transform:uppercase">
+                                <button type="button" class="btn btn--outline btn--sm" id="checkout-coupon-apply">Áp dụng</button>
+                                <button type="button" class="btn btn--ghost btn--sm" id="checkout-coupon-clear" hidden>Bỏ mã</button>
+                            </div>
+                            <p id="checkout-coupon-msg" style="margin:6px 0 0;font-size:12.5px;color:var(--ink-soft)" hidden></p>
+                        </div>
                         <div class="summary-row"><span>Tổng tiền hàng</span><b>${formatCurrency(cartData.subtotal)}</b></div>
+                        <div class="summary-row" id="checkout-discount-row" hidden><span>Giảm giá (<span id="checkout-discount-code"></span>)</span><b style="color:#d70018" id="checkout-discount-amount">-0 đ</b></div>
                         <div class="summary-row"><span>Phí vận chuyển</span><b>${shippingFee === 0 ? 'Miễn phí' : formatCurrency(shippingFee)}</b></div>
-                        <div class="summary-row summary-row--total"><span>Tổng cộng</span><b>${formatCurrency(cartData.subtotal + shippingFee)}</b></div>
+                        <div class="summary-row summary-row--total"><span>Tổng cộng</span><b id="checkout-final-total">${formatCurrency(cartData.subtotal + shippingFee)}</b></div>
                     </div>
                 </aside>
             </div>`);
 
         const checkoutForm = document.getElementById('checkout-form');
         const checkoutValidation = UI.bindFormValidation(checkoutForm);
+        let appliedCouponCode = null;
+        const couponInput = document.getElementById('checkout-coupon-input');
+        const couponApplyBtn = document.getElementById('checkout-coupon-apply');
+        const couponClearBtn = document.getElementById('checkout-coupon-clear');
+        const couponMsg = document.getElementById('checkout-coupon-msg');
+        const discountRow = document.getElementById('checkout-discount-row');
+        const discountCodeEl = document.getElementById('checkout-discount-code');
+        const discountAmountEl = document.getElementById('checkout-discount-amount');
+        const finalTotalEl = document.getElementById('checkout-final-total');
+
+        function clearCouponState() {
+            appliedCouponCode = null;
+            discountRow.hidden = true;
+            couponClearBtn.hidden = true;
+            couponMsg.hidden = true;
+            finalTotalEl.textContent = formatCurrency(cartData.subtotal + shippingFee);
+        }
+
+        couponApplyBtn.addEventListener('click', async () => {
+            const code = couponInput.value.trim().toUpperCase();
+            if (!code) {
+                couponMsg.hidden = false;
+                couponMsg.style.color = '#d70018';
+                couponMsg.textContent = 'Vui lòng nhập mã giảm giá.';
+                return;
+            }
+            couponApplyBtn.disabled = true;
+            try {
+                const preview = await Api.order.previewCoupon(code, cartData.subtotal);
+                appliedCouponCode = preview.code;
+                couponInput.value = preview.code;
+                discountCodeEl.textContent = preview.code;
+                discountAmountEl.textContent = `-${formatCurrency(preview.discountAmount)}`;
+                discountRow.hidden = false;
+                couponClearBtn.hidden = false;
+                finalTotalEl.textContent = formatCurrency(preview.totalAmount);
+                couponMsg.hidden = false;
+                couponMsg.style.color = '#15803d';
+                couponMsg.textContent = `Đã áp dụng mã ${preview.code} (-${formatCurrency(preview.discountAmount)}).`;
+            } catch (error) {
+                clearCouponState();
+                couponMsg.hidden = false;
+                couponMsg.style.color = '#d70018';
+                couponMsg.textContent = error.message;
+            } finally {
+                couponApplyBtn.disabled = false;
+            }
+        });
+        couponClearBtn.addEventListener('click', () => {
+            couponInput.value = '';
+            clearCouponState();
+        });
         const choice = checkoutForm.elements.namedItem('addressChoice');
         if (choice) {
             const { receiverName, receiverPhone, shippingAddress } = checkoutForm.elements;
@@ -970,7 +1031,8 @@ const Pages = (() => {
                     shippingAddress: form.elements.shippingAddress.value.trim(),
                     note: form.elements.note.value.trim() || null,
                     paymentMethod: form.elements.paymentMethod.value,
-                    cartItemIds: cartData.items.map(item => item.id)
+                    cartItemIds: cartData.items.map(item => item.id),
+                    couponCode: appliedCouponCode
                 });
                 sessionStorage.removeItem(cartSelectionKey(fullCart));
                 await App.refreshCartBadge();
@@ -1185,6 +1247,7 @@ const Pages = (() => {
 
                     <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px;max-width:320px;margin-left:auto">
                         <div class="summary-row"><span>Tổng tiền hàng</span><b>${formatCurrency(order.subtotal)}</b></div>
+                        ${order.discountAmount > 0 ? `<div class="summary-row"><span>Giảm giá (${escapeHtml(order.couponCode || '')})</span><b style="color:#d70018">-${formatCurrency(order.discountAmount)}</b></div>` : ''}
                         <div class="summary-row"><span>Phí vận chuyển</span><b>${formatCurrency(order.shippingFee)}</b></div>
                         <div class="summary-row summary-row--total"><span>Tổng cộng</span><b>${formatCurrency(order.totalAmount)}</b></div>
                     </div>
@@ -1644,8 +1707,76 @@ const Pages = (() => {
         const isAdmin = Api.getUser()?.role === 'ADMIN';
         container.innerHTML = `${isAdmin ? '<div class="staff-actions"><a class="btn btn--primary" href="#/quan-tri/thong-ke">Thống kê doanh thu & hoạt động cửa hàng</a></div>' : ''}<div id="cod-order-queue"></div><div id="cod-collections"></div>
             <div id="qr-payment-queue"></div>${isAdmin ? '<div id="stock-management"></div>' : ''}
-            ${Api.getUser()?.role === 'ADMIN' ? '<div id="product-management"></div><div id="staff-management"></div>' : ''}`;
-        await Promise.all([loadCodOrders(), loadCodCollections(), loadQrPaymentQueue(), ...(isAdmin ? [loadStocks(), loadAdminProducts(), loadStaffManagement()] : [])]);
+            ${Api.getUser()?.role === 'ADMIN' ? '<div id="coupon-management"></div><div id="product-management"></div><div id="staff-management"></div>' : ''}`;
+        await Promise.all([loadCodOrders(), loadCodCollections(), loadQrPaymentQueue(), ...(isAdmin ? [loadStocks(), loadCouponManagement(), loadAdminProducts(), loadStaffManagement()] : [])]);
+    }
+
+    async function loadCouponManagement() {
+        const container = document.getElementById('coupon-management');
+        if (!container || Api.getUser()?.role !== 'ADMIN') return;
+        try {
+            const coupons = await Api.admin.coupons();
+            container.innerHTML = `
+                <h4 style="margin-top:24px">Quản lý mã giảm giá (Chỉ Admin)</h4>
+                <form class="form" id="coupon-create-form" style="margin-bottom:16px">
+                    <div class="form__grid-2">
+                        <label class="field"><span class="field__label">Mã giảm giá *</span><input name="code" required maxlength="32" placeholder="VD: SALE10" style="text-transform:uppercase"></label>
+                        <label class="field"><span class="field__label">Loại giảm giá *</span><select name="discountType"><option value="PERCENT">Phần trăm (%)</option><option value="FIXED">Số tiền cố định (đ)</option></select></label>
+                        <label class="field"><span class="field__label">Giá trị giảm *</span><input name="discountValue" type="number" min="1" required placeholder="10 hoặc 100000"></label>
+                        <label class="field"><span class="field__label">Đơn tối thiểu (đ)</span><input name="minOrderAmount" type="number" min="0" value="0"></label>
+                        <label class="field"><span class="field__label">Giảm tối đa (đ, tùy chọn)</span><input name="maxDiscountAmount" type="number" min="1" placeholder="Không giới hạn"></label>
+                        <label class="field"><span class="field__label">Giới hạn lượt dùng (tùy chọn)</span><input name="usageLimit" type="number" min="1" placeholder="Không giới hạn"></label>
+                        <label class="field"><span class="field__label">Hạn sử dụng (tùy chọn)</span><input name="expiresAt" type="datetime-local"></label>
+                    </div>
+                    <div class="form__error" id="coupon-create-error" hidden></div>
+                    <button type="submit" class="btn btn--primary btn--sm">Tạo mã giảm giá</button>
+                </form>
+                <div class="payment-table-wrap"><table class="data-table"><thead><tr><th>Mã</th><th>Mức giảm</th><th>Đơn tối thiểu</th><th>Đã dùng</th><th>Hạn</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
+                ${coupons.map(c => `<tr>
+                    <td><b>${escapeHtml(c.code)}</b></td>
+                    <td>${c.discountType === 'PERCENT' ? `${c.discountValue}%${c.maxDiscountAmount ? ` (tối đa ${formatCurrency(c.maxDiscountAmount)})` : ''}` : formatCurrency(c.discountValue)}</td>
+                    <td>${formatCurrency(c.minOrderAmount)}</td>
+                    <td>${c.usedCount}${c.usageLimit ? ` / ${c.usageLimit}` : ''}</td>
+                    <td>${c.expiresAt ? formatDate(c.expiresAt) : 'Không giới hạn'}</td>
+                    <td><span class="chip ${c.isActive ? 'chip--success' : 'chip--danger'}">${c.isActive ? 'Đang bật' : 'Đã tắt'}</span></td>
+                    <td><button type="button" class="btn btn--outline btn--sm" data-toggle-coupon="${c.id}">${c.isActive ? 'Tắt' : 'Bật'}</button></td>
+                </tr>`).join('') || '<tr><td colspan="7">Chưa có mã giảm giá nào.</td></tr>'}</tbody></table></div>`;
+
+            const form = document.getElementById('coupon-create-form');
+            const errBox = document.getElementById('coupon-create-error');
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                errBox.hidden = true;
+                try {
+                    await Api.admin.createCoupon({
+                        code: form.elements.code.value.trim().toUpperCase(),
+                        discountType: form.elements.discountType.value,
+                        discountValue: Number(form.elements.discountValue.value),
+                        minOrderAmount: Number(form.elements.minOrderAmount.value || 0),
+                        maxDiscountAmount: form.elements.maxDiscountAmount.value ? Number(form.elements.maxDiscountAmount.value) : null,
+                        usageLimit: form.elements.usageLimit.value ? Number(form.elements.usageLimit.value) : null,
+                        expiresAt: form.elements.expiresAt.value ? new Date(form.elements.expiresAt.value).toISOString() : null
+                    });
+                    UI.toast('Tạo mã giảm giá thành công.', 'success');
+                    await loadCouponManagement();
+                } catch (error) {
+                    errBox.hidden = false;
+                    errBox.textContent = error.message;
+                }
+            });
+            container.querySelectorAll('[data-toggle-coupon]').forEach(btn => btn.addEventListener('click', async () => {
+                btn.disabled = true;
+                try {
+                    await Api.admin.toggleCoupon(btn.dataset.toggleCoupon);
+                    await loadCouponManagement();
+                } catch (error) {
+                    UI.toast(error.message, 'error');
+                    btn.disabled = false;
+                }
+            }));
+        } catch (error) {
+            container.innerHTML = `<p class="form__error">Không tải được mã giảm giá: ${escapeHtml(error.message)}</p>`;
+        }
     }
 
     async function loadStaffManagement(query = {}) {

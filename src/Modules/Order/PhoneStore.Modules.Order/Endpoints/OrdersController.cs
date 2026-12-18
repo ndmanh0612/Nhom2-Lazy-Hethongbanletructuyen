@@ -25,11 +25,13 @@ public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
     private readonly ICurrentUser _currentUser;
+    private readonly ICouponService _couponService;
 
-    public OrdersController(IOrderService orderService, ICurrentUser currentUser)
+    public OrdersController(IOrderService orderService, ICurrentUser currentUser, ICouponService couponService)
     {
         _orderService = orderService;
         _currentUser = currentUser;
+        _couponService = couponService;
     }
 
     /// <summary>
@@ -59,6 +61,14 @@ public class OrdersController : ControllerBase
     {
         var result = await _orderService.GetOrderAsync(orderId, User, cancellationToken);
         return Ok(ApiResponse<OrderDetailDto>.Ok(result.Value));
+    }
+
+    [HttpPost("coupons/preview")]
+    [Authorize(Policy = AuthorizationPolicies.RequireCustomer)]
+    public async Task<IActionResult> PreviewCoupon([FromBody] PreviewCouponRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _couponService.PreviewAsync(request, cancellationToken);
+        return Ok(ApiResponse<CouponPreviewDto>.Ok(result.Value));
     }
 
     /// <summary>

@@ -29,6 +29,8 @@ public class Order : AggregateRoot<long>
     public string? BankAccountNumber { get; private set; }
     public string? BankAccountName { get; private set; }
     public long Subtotal { get; private set; }
+    public string? CouponCode { get; private set; }
+    public long DiscountAmount { get; private set; }
     public long ShippingFee { get; private set; }
     public long TotalAmount { get; private set; }
     public string ReceiverName { get; private set; } = string.Empty;
@@ -261,7 +263,17 @@ public class Order : AggregateRoot<long>
     {
         Subtotal = _items.Sum(item => item.Subtotal);
         ShippingFee = Subtotal >= FreeShippingThreshold ? 0 : StandardShippingFee;
-        TotalAmount = Subtotal + ShippingFee;
+        TotalAmount = Math.Max(0, Subtotal - DiscountAmount) + ShippingFee;
+    }
+
+    public void ApplyCoupon(string couponCode, long discountAmount)
+    {
+        if (Id != 0 || Status != OrderStatus.PENDING)
+            throw new InvalidOperationException("Coupon must be applied when creating the order.");
+
+        CouponCode = couponCode.Trim().ToUpperInvariant();
+        DiscountAmount = Math.Clamp(discountAmount, 0, Subtotal);
+        RecalculateTotals();
     }
 
     public void UseQrPayment(string bankName, string bankBin, string accountNumber, string accountName)

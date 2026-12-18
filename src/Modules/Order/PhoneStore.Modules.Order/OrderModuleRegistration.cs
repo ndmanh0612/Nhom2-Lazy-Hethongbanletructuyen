@@ -31,6 +31,7 @@ public static class OrderModuleRegistration
         services.AddScoped<IOrderConfirmationEmailSender, SmtpOrderConfirmationEmailSender>();
 
         services.AddScoped<IOrderRepository, OrderRepository>();
+        services.AddScoped<ICouponService, CouponService>();
         services.AddScoped<IOrderService, OrderService>();
         services.AddScoped<OutboxProcessor>();
         services.AddHostedService<OutboxWorker>();

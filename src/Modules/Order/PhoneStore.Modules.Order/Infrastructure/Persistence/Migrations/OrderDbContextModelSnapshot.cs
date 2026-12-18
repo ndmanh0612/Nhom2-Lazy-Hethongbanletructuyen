@@ -118,6 +118,72 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.Coupon", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("DiscountType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<long>("DiscountValue")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<long?>("MaxDiscountAmount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("MinOrderAmount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("UsageLimit")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("coupons", "ordering", t =>
+                        {
+                            t.HasCheckConstraint("ck_coupons_type", "\"DiscountType\" IN ('PERCENT', 'FIXED')");
+
+                            t.HasCheckConstraint("ck_coupons_used", "\"UsedCount\" >= 0");
+
+                            t.HasCheckConstraint("ck_coupons_value", "\"DiscountValue\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("PhoneStore.Modules.Order.Domain.Entities.Order", b =>
                 {
                     b.Property<long>("Id")
@@ -162,6 +228,10 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("CollectedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CouponCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -172,6 +242,11 @@ namespace PhoneStore.Modules.Order.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
 
                     b.Property<string>("Note")
                         .HasMaxLength(500)

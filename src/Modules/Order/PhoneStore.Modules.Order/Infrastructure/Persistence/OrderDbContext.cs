@@ -16,6 +16,7 @@ public class OrderDbContext : DbContext
     public DbSet<OrderEntity> Orders => Set<OrderEntity>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
+    public DbSet<Coupon> Coupons => Set<Coupon>();
 
     public OrderDbContext(DbContextOptions<OrderDbContext> options) : base(options)
     {
@@ -106,6 +107,8 @@ public class OrderDbContext : DbContext
             entity.Property(e => e.ShippingAddress).HasMaxLength(500).IsRequired();
             entity.Property(e => e.Note).HasMaxLength(500);
             entity.Property(e => e.CancelReason).HasMaxLength(500);
+            entity.Property(e => e.CouponCode).HasMaxLength(32);
+            entity.Property(e => e.DiscountAmount).HasDefaultValue(0L).IsRequired();
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").IsRequired();
             entity.Property(e => e.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
 
@@ -131,6 +134,24 @@ public class OrderDbContext : DbContext
                 .WithOne(history => history.Order)
                 .HasForeignKey(history => history.OrderId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Coupon>(entity =>
+        {
+            entity.ToTable("coupons", t =>
+            {
+                t.HasCheckConstraint("ck_coupons_type", "\"DiscountType\" IN ('PERCENT', 'FIXED')");
+                t.HasCheckConstraint("ck_coupons_value", "\"DiscountValue\" > 0");
+                t.HasCheckConstraint("ck_coupons_used", "\"UsedCount\" >= 0");
+            });
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).UseIdentityAlwaysColumn();
+            entity.Property(c => c.Code).HasMaxLength(32).IsRequired();
+            entity.Property(c => c.DiscountType).HasMaxLength(16).IsRequired();
+            entity.Property(c => c.IsActive).HasDefaultValue(true).IsRequired();
+            entity.Property(c => c.CreatedAt).HasDefaultValueSql("now()").IsRequired();
+            entity.Property(c => c.UpdatedAt).HasDefaultValueSql("now()").IsRequired();
+            entity.HasIndex(c => c.Code).IsUnique();
         });
 
         modelBuilder.Entity<OrderItem>(entity =>

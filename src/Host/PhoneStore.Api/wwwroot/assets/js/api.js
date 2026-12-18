@@ -329,6 +329,10 @@ const Api = (() => {
             return request('/orders/checkout', { method: 'POST', body: payload });
         },
 
+        async previewCoupon(code, subtotal) {
+            return request('/orders/coupons/preview', { method: 'POST', body: { code, subtotal } });
+        },
+
         async paymentOptions() { return request('/orders/payment-options'); },
         async payment(orderId) { return request(`/orders/${orderId}/payment`); },
         async sepayCheckout(orderId) { return request(`/orders/${orderId}/payment/checkout`, { method: 'POST' }); },
@@ -342,6 +346,9 @@ const Api = (() => {
 
     const admin = {
         async dashboard(query = {}) { return request(`/admin/reports/dashboard?${new URLSearchParams(query)}`); },
+        async coupons() { return request('/admin/coupons'); },
+        async createCoupon(payload) { return request('/admin/coupons', { method: 'POST', body: payload }); },
+        async toggleCoupon(id) { return request(`/admin/coupons/${id}/toggle`, { method: 'PATCH' }); },
         async auditLogs(query = {}) { return request(`/admin/audit-logs?${new URLSearchParams(query)}`); },
         async createVariant(id, payload) { return request(`/admin/products/${id}/variants`, { method: 'POST', body: payload }); },
         async addProductImage(id, imageUrl, sortOrder) { return request(`/admin/products/${id}/images`, { method: 'POST', body: { imageUrl, sortOrder } }); },

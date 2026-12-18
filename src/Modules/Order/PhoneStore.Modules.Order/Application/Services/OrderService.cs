@@ -63,6 +63,7 @@ public class OrderService : IOrderService
     private readonly ICustomerContactContract? _customerContactContract;
     private readonly IOrderConfirmationEmailSender? _orderConfirmationEmailSender;
     private readonly ILogger<OrderService>? _logger;
+    private readonly ICouponService? _couponService;
 
     public OrderService(
         IOrderRepository orderRepository,
@@ -75,7 +76,8 @@ public class OrderService : IOrderService
         IOptions<BankTransferOptions> paymentOptions,
         ICustomerContactContract? customerContactContract = null,
         IOrderConfirmationEmailSender? orderConfirmationEmailSender = null,
-        ILogger<OrderService>? logger = null)
+        ILogger<OrderService>? logger = null,
+        ICouponService? couponService = null)
     {
         _orderRepository = orderRepository;
         _cartContract = cartContract;
@@ -88,6 +90,7 @@ public class OrderService : IOrderService
         _customerContactContract = customerContactContract;
         _orderConfirmationEmailSender = orderConfirmationEmailSender;
         _logger = logger;
+        _couponService = couponService;
     }
 
     /// <summary>
@@ -251,6 +254,13 @@ public class OrderService : IOrderService
             request.Note,
             itemDrafts,
             cart.CartId);
+
+        if (!string.IsNullOrWhiteSpace(request.CouponCode))
+        {
+            if (_couponService is null)
+                throw new ConflictException("Chức năng mã giảm giá chưa khả dụng.", "COUPON_UNAVAILABLE");
+            await _couponService.ApplyToOrderAsync(request.CouponCode, order, cancellationToken);
+        }
 
         if (request.PaymentMethod == "QR")
         {
@@ -563,7 +573,9 @@ public class OrderService : IOrderService
                     item.Subtotal))
                 .ToList(),
             order.CreatedAt,
-            order.PaymentStatus.ToString());
+            order.PaymentStatus.ToString(),
+            order.CouponCode,
+            order.DiscountAmount);
     }
 
     private static OrderDetailDto ToDetailDto(OrderEntity order)
@@ -610,6 +622,8 @@ public class OrderService : IOrderService
                     history.ChangedBy))
                 .ToList(),
             order.CreatedAt,
-            order.PaymentStatus.ToString());
+            order.PaymentStatus.ToString(),
+            order.CouponCode,
+            order.DiscountAmount);
     }
 }

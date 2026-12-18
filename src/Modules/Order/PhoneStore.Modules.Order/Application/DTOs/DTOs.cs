@@ -42,7 +42,9 @@ public record OrderDto(
     DateTimeOffset? CollectedAt,
     IReadOnlyList<OrderItemDto> Items,
     DateTimeOffset CreatedAt,
-    string PaymentStatus = "UNPAID");
+    string PaymentStatus = "UNPAID",
+    string? CouponCode = null,
+    long DiscountAmount = 0);
 
 public record OrderDetailDto(
     long Id,
@@ -68,7 +70,9 @@ public record OrderDetailDto(
     IReadOnlyList<OrderItemDto> Items,
     IReadOnlyList<OrderStatusHistoryDto> StatusHistories,
     DateTimeOffset CreatedAt,
-    string PaymentStatus = "UNPAID");
+    string PaymentStatus = "UNPAID",
+    string? CouponCode = null,
+    long DiscountAmount = 0);
 
 /// <summary>
 /// FR-07: Thông tin người nhận cho đơn hàng COD.
@@ -80,7 +84,34 @@ public record CheckoutRequest(
     string ShippingAddress,
     string? Note,
     string PaymentMethod = "COD",
-    IReadOnlyList<long>? CartItemIds = null);
+    IReadOnlyList<long>? CartItemIds = null,
+    string? CouponCode = null);
+
+public record CouponDto(
+    long Id,
+    string Code,
+    string DiscountType,
+    long DiscountValue,
+    long MinOrderAmount,
+    long? MaxDiscountAmount,
+    int? UsageLimit,
+    int UsedCount,
+    DateTimeOffset? ExpiresAt,
+    bool IsActive,
+    DateTimeOffset CreatedAt);
+
+public record CreateCouponRequest(
+    string Code,
+    string DiscountType,
+    long DiscountValue,
+    long MinOrderAmount = 0,
+    long? MaxDiscountAmount = null,
+    int? UsageLimit = null,
+    DateTimeOffset? ExpiresAt = null);
+
+public record PreviewCouponRequest(string Code, long Subtotal);
+
+public record CouponPreviewDto(string Code, long DiscountAmount, long ShippingFee, long TotalAmount);
 
 /// <summary>
 /// FR-09: Lý do hủy đơn. Validation bằng CancelOrderRequestValidator.
