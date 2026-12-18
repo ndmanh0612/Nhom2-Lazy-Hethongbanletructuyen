@@ -21,13 +21,76 @@ const Pages = (() => {
         UI.loading('Đang tải trang chủ...');
 
         const [productResult, categories, brands] = await Promise.all([
-            Api.catalog.products({ page: 1, pageSize: 10, sortBy: 'newest' }).catch(() => ({ items: [] })),
+            Api.catalog.products({ page: 1, pageSize: 20, sortBy: 'newest' }).catch(() => ({ items: [] })),
             Api.catalog.categories().catch(() => []),
             Api.catalog.brands().catch(() => [])
         ]);
 
         if (!isCurrentPage()) return;
         const products = productResult.items || [];
+
+        const priceRanges = [
+            { label: 'Dưới 2 triệu', maxPrice: 2000000 },
+            { label: 'Từ 2 - 4 triệu', minPrice: 2000000, maxPrice: 4000000 },
+            { label: 'Từ 4 - 7 triệu', minPrice: 4000000, maxPrice: 7000000 },
+            { label: 'Từ 7 - 13 triệu', minPrice: 7000000, maxPrice: 13000000 },
+            { label: 'Từ 13 - 20 triệu', minPrice: 13000000, maxPrice: 20000000 },
+            { label: 'Trên 20 triệu', minPrice: 20000000 }
+        ];
+        const categoryIcons = name => {
+            const lower = (name || '').toLowerCase();
+            if (lower.includes('điện thoại') || lower.includes('phone')) return '📱';
+            if (lower.includes('tablet') || lower.includes('máy tính bảng')) return '📲';
+            if (lower.includes('laptop')) return '💻';
+            if (lower.includes('tai nghe') || lower.includes('âm thanh') || lower.includes('loa')) return '🎧';
+            if (lower.includes('đồng hồ') || lower.includes('watch')) return '⌚';
+            if (lower.includes('phụ kiện') || lower.includes('sạc') || lower.includes('ốp')) return '🔌';
+            return '📦';
+        };
+        const renderMegaPanel = category => {
+            const catProducts = products.filter(p => String(p.categoryId) === String(category.id));
+            const hotList = (catProducts.length ? catProducts : products).slice(0, 8);
+            const brandChips = brands.slice(0, 12).map(b =>
+                `<a class="mega-chip mega-chip--brand" href="#/san-pham?categoryId=${category.id}&brandId=${b.id}">${escapeHtml(b.name)}</a>`
+            ).join('');
+            const priceChips = priceRanges.map(r => {
+                const q = new URLSearchParams({ categoryId: String(category.id) });
+                if (r.minPrice) q.set('minPrice', String(r.minPrice));
+                if (r.maxPrice) q.set('maxPrice', String(r.maxPrice));
+                return `<a class="mega-chip" href="#/san-pham?${q.toString()}">${escapeHtml(r.label)}</a>`;
+            }).join('');
+            const hotChips = hotList.map((p, idx) => `
+                <a class="mega-chip" href="#/san-pham/${p.id}">
+                    ${escapeHtml(p.name)}
+                    ${idx < 2 ? '<span class="mega-chip__badge">Hot</span>' : idx < 4 ? '<span class="mega-chip__badge mega-chip__badge--new">Mới</span>' : ''}
+                </a>`).join('');
+            return `
+                <div>
+                    <h4 class="mega-col__title">Hãng ${escapeHtml(category.name)}</h4>
+                    <div class="mega-chips">${brandChips || '<span style="font-size:12.5px;color:var(--ink-soft)">Đang cập nhật</span>'}</div>
+                    <h4 class="mega-col__title">Mức giá ${escapeHtml(category.name).toLowerCase()}</h4>
+                    <div class="mega-chips">${priceChips}</div>
+                </div>
+                <div>
+                    <h4 class="mega-col__title">${escapeHtml(category.name)} HOT ⚡</h4>
+                    <div class="mega-chips">${hotChips || '<span style="font-size:12.5px;color:var(--ink-soft)">Chưa có sản phẩm</span>'}</div>
+                </div>
+                <div>
+                    <h4 class="mega-col__title">Khám phá nhanh</h4>
+                    <div class="mega-chips">
+                        <a class="mega-chip" href="#/danh-muc/${category.id}">Xem tất cả ${escapeHtml(category.name)}</a>
+                        <a class="mega-chip" href="#/san-pham?categoryId=${category.id}&sortBy=newest">Hàng mới về</a>
+                        <a class="mega-chip" href="#/san-pham?categoryId=${category.id}&sortBy=price_asc">Giá tốt nhất</a>
+                        <a class="mega-chip" href="#/flash-sale">⚡ Săn Flash sale</a>
+                        <a class="mega-chip" href="#/so-sanh">⇄ So sánh sản phẩm</a>
+                    </div>
+                </div>`;
+        };
+        const sidebarItems = categories.map(category => `
+            <a class="mega-sidebar__item" href="#/danh-muc/${category.id}" data-mega-cat="${category.id}">
+                <span class="mega-sidebar__label"><span class="mega-sidebar__icon">${categoryIcons(category.name)}</span><span>${escapeHtml(category.name)}</span></span>
+                <span class="mega-sidebar__arrow">›</span>
+            </a>`).join('');
 
         const categoryTiles = categories.length
             ? categories.slice(0, 6).map((category, index) => `
@@ -48,7 +111,19 @@ const Pages = (() => {
         UI.render(`
             <section class="section" style="padding-top:18px">
                 <div class="container">
-                    ${UI.bannerCarousel(Mock.banners)}
+                    <div class="home-hero" id="home-hero">
+                        <aside class="mega-sidebar" aria-label="Danh mục nổi bật">
+                            ${sidebarItems || '<a class="mega-sidebar__item" href="#/san-pham"><span class="mega-sidebar__label"><span class="mega-sidebar__icon">📱</span><span>Tất cả sản phẩm</span></span><span class="mega-sidebar__arrow">›</span></a>'}
+                            <div class="mega-sidebar__divider"></div>
+                            <a class="mega-sidebar__item" href="#/flash-sale"><span class="mega-sidebar__label"><span class="mega-sidebar__icon">⚡</span><span>Flash sale</span></span><span class="mega-sidebar__arrow">›</span></a>
+                            <a class="mega-sidebar__item" href="#/so-sanh"><span class="mega-sidebar__label"><span class="mega-sidebar__icon">⇄</span><span>So sánh sản phẩm</span></span><span class="mega-sidebar__arrow">›</span></a>
+                            <a class="mega-sidebar__item" href="#/tra-cuu-don-hang"><span class="mega-sidebar__label"><span class="mega-sidebar__icon">🚚</span><span>Tra cứu đơn hàng</span></span><span class="mega-sidebar__arrow">›</span></a>
+                        </aside>
+                        <div class="home-hero__stage">
+                            ${UI.bannerCarousel(Mock.banners)}
+                            <div class="mega-panel" id="home-mega-panel" hidden></div>
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -124,6 +199,28 @@ const Pages = (() => {
             </section>`);
 
         UI.bindCarousel('banner-carousel');
+        const homeHero = document.getElementById('home-hero');
+        const megaPanel = document.getElementById('home-mega-panel');
+        if (homeHero && megaPanel && categories.length) {
+            const catMap = new Map(categories.map(c => [String(c.id), c]));
+            const catButtons = homeHero.querySelectorAll('[data-mega-cat]');
+            const showMega = catId => {
+                const cat = catMap.get(String(catId));
+                if (!cat) return;
+                catButtons.forEach(el => el.classList.toggle('is-active', el.dataset.megaCat === String(catId)));
+                megaPanel.innerHTML = renderMegaPanel(cat);
+                megaPanel.hidden = false;
+            };
+            const hideMega = () => {
+                catButtons.forEach(el => el.classList.remove('is-active'));
+                megaPanel.hidden = true;
+            };
+            catButtons.forEach(el => {
+                el.addEventListener('mouseenter', () => showMega(el.dataset.megaCat));
+                el.addEventListener('focus', () => showMega(el.dataset.megaCat));
+            });
+            homeHero.addEventListener('mouseleave', hideMega);
+        }
         loadHomeFlashSale();
     }
 
@@ -1211,14 +1308,7 @@ const Pages = (() => {
         UI.render(`
             ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tài khoản', href: '#/tai-khoan' }])}
             <div class="container" style="padding-bottom:40px">
-                <div class="tabs">
-                    <button class="is-active" data-tab="profile">Thông tin cá nhân</button>
-                    <button data-tab="addresses">Địa chỉ nhận hàng</button>
-                    <button data-tab="password">Đổi mật khẩu</button>
-                    ${Api.isStaff() ? '<button data-tab="staff">Quản trị</button>' : ''}
-                    ${Api.getUser()?.role === 'ADMIN' ? '<a href="#/quan-tri/thong-ke">Thống kê doanh thu</a>' : ''}
-                    <button type="button" class="tabs__logout" data-logout>Đăng xuất</button>
-                </div>
+                ${renderAccountTabs('profile')}
 
                 <div id="tab-profile" class="tab-panel">
                     <div class="panel">
@@ -1307,6 +1397,10 @@ const Pages = (() => {
             </div>`);
 
         bindTabs();
+        const requestedTab = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
+        if (requestedTab) {
+            document.querySelector(`.tabs [data-tab="${CSS.escape(requestedTab)}"]`)?.click();
+        }
 
         document.getElementById('profile-form').addEventListener('submit', async event => {
             event.preventDefault();
@@ -1449,9 +1543,29 @@ const Pages = (() => {
         }
     }
 
+    function renderAccountTabs(activeTab) {
+        const isAdmin = Api.getUser()?.role === 'ADMIN';
+        const isStaff = Api.isStaff();
+        const item = (tab, label) => {
+            const active = activeTab === tab ? ' class="is-active"' : '';
+            if (activeTab === 'reports') {
+                return `<a href="#/tai-khoan?tab=${tab}"${active}>${label}</a>`;
+            }
+            return `<button type="button"${active} data-tab="${tab}">${label}</button>`;
+        };
+        return `<div class="tabs">
+            ${item('profile', 'Thông tin cá nhân')}
+            ${item('addresses', 'Địa chỉ nhận hàng')}
+            ${item('password', 'Đổi mật khẩu')}
+            ${isStaff ? item('staff', 'Quản trị') : ''}
+            ${isAdmin ? `<a href="#/quan-tri/thong-ke"${activeTab === 'reports' ? ' class="is-active"' : ''}>Thống kê doanh thu</a>` : ''}
+            <button type="button" class="tabs__logout" data-logout>Đăng xuất</button>
+        </div>`;
+    }
+
     function bindTabs() {
-        document.querySelectorAll('.tabs button').forEach(button => button.addEventListener('click', () => {
-            document.querySelectorAll('.tabs button').forEach(item => item.classList.remove('is-active'));
+        document.querySelectorAll('.tabs [data-tab]').forEach(button => button.addEventListener('click', () => {
+            document.querySelectorAll('.tabs [data-tab]').forEach(item => item.classList.remove('is-active'));
             document.querySelectorAll('.tab-panel').forEach(panel => { panel.hidden = true; });
             button.classList.add('is-active');
             const panel = document.getElementById(`tab-${button.dataset.tab}`);
@@ -1463,7 +1577,7 @@ const Pages = (() => {
         const container = document.getElementById('staff-dashboard');
         if (!container) return;
         const isAdmin = Api.getUser()?.role === 'ADMIN';
-        container.innerHTML = `${isAdmin ? '<a class="btn btn--primary" href="#/quan-tri/thong-ke">Thống kê doanh thu & hoạt động cửa hàng</a>' : ''}<div id="cod-order-queue"></div><div id="cod-collections"></div>
+        container.innerHTML = `${isAdmin ? '<div class="staff-actions"><a class="btn btn--primary" href="#/quan-tri/thong-ke">Thống kê doanh thu & hoạt động cửa hàng</a></div>' : ''}<div id="cod-order-queue"></div><div id="cod-collections"></div>
             <div id="qr-payment-queue"></div>${isAdmin ? '<div id="stock-management"></div>' : ''}
             ${Api.getUser()?.role === 'ADMIN' ? '<div id="product-management"></div><div id="staff-management"></div>' : ''}`;
         await Promise.all([loadCodOrders(), loadCodCollections(), loadQrPaymentQueue(), ...(isAdmin ? [loadStocks(), loadAdminProducts(), loadStaffManagement()] : [])]);
@@ -1503,8 +1617,10 @@ const Pages = (() => {
                     <input type="hidden" name="userId">
                     <b id="staff-reset-label"></b>
                     <label class="field"><span class="field__label">Mật khẩu mới</span><input type="password" name="newPassword" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-                    <button class="btn btn--primary" type="submit">Đặt lại mật khẩu</button>
-                    <button class="btn btn--outline" type="button" id="staff-reset-cancel">Hủy</button>
+                    <div class="staff-actions">
+                        <button class="btn btn--outline" type="button" id="staff-reset-cancel">Hủy</button>
+                        <button class="btn btn--primary" type="submit">Đặt lại mật khẩu</button>
+                    </div>
                 </form>
                 <details style="margin-top:24px"><summary>Tạo tài khoản nhân viên</summary>
                     <form class="form" id="staff-create-form" style="margin-top:16px">
@@ -1687,7 +1803,7 @@ const Pages = (() => {
             container.innerHTML = `<h4>Quản lý sản phẩm</h4><form id="admin-product-search" class="form">
                 <label class="field"><span class="field__label">Tìm tên sản phẩm</span><input name="search" value="${escapeHtml(search)}"></label>
                 <button type="submit" class="btn btn--outline btn--sm">Tìm kiếm</button></form>
-                <button type="button" id="admin-product-create" class="btn btn--primary btn--sm">Thêm sản phẩm</button><div id="admin-product-editor"></div>
+                <div class="staff-actions"><button type="button" id="admin-product-create" class="btn btn--primary btn--sm">Thêm sản phẩm</button></div><div id="admin-product-editor"></div>
                 <div class="payment-table-wrap"><table class="data-table"><thead><tr><th>Sản phẩm</th><th>Danh mục / Hãng</th><th>Giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
                 ${result.items.map(item => `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.categoryName)} / ${escapeHtml(item.brandName)}</td><td>${formatCurrency(item.minPrice)}</td><td>${item.isActive ? 'Đang bán' : 'Đã ẩn'}</td>
                     <td><button type="button" class="btn btn--outline btn--sm" data-edit-product="${item.id}">Xem / sửa</button>
@@ -1739,7 +1855,7 @@ const Pages = (() => {
                 ${!id ? `<h4>Phiên bản sản phẩm</h4><div id="new-product-variants">${newVariantRow()}</div><button type="button" id="add-product-variant" class="btn btn--outline btn--sm">Thêm màu / dung lượng khác</button>` : ''}
                 <label><input type="checkbox" name="isActive" ${!product || product.isActive ? 'checked' : ''}> Hiển thị sản phẩm để bán</label>
                 <div class="form__error" id="admin-product-error" hidden></div><p id="admin-product-progress" role="status"></p>
-                <button type="submit" class="btn btn--primary">${id ? 'Lưu sản phẩm' : 'Đăng sản phẩm'}</button><button type="button" id="admin-product-cancel" class="btn btn--outline">Đóng</button></form>
+                <div class="staff-actions"><button type="button" id="admin-product-cancel" class="btn btn--outline">Đóng</button><button type="submit" class="btn btn--primary">${id ? 'Lưu sản phẩm' : 'Đăng sản phẩm'}</button></div></form>
                 ${product ? `<h4>Phiên bản / giá bán</h4>${product.variants.map(variant => `<form class="form product-variant-row" data-variant-edit="${variant.id}">${variantFields(variant)}<label><input name="isActive" type="checkbox" ${variant.isActive ? 'checked' : ''}> Đang bán</label><button type="submit" class="btn btn--outline btn--sm">Lưu phiên bản</button></form>`).join('')}
                 <form class="form product-variant-row" id="add-existing-product-variant"><h4>Thêm phiên bản</h4>${variantFields(null)}<button type="submit" class="btn btn--outline">Thêm phiên bản</button></form>` : ''}`;
             const form = document.getElementById('admin-product-form');
@@ -1839,7 +1955,9 @@ const Pages = (() => {
         if (!Api.isAuthenticated()) { window.location.hash = '#/dang-nhap'; return; }
         if (Api.getUser()?.role !== 'ADMIN') { window.location.hash = '#/tai-khoan'; return; }
         UI.render(`${UI.breadcrumb([{ label: 'Tài khoản', href: '#/tai-khoan' }, { label: 'Thống kê cửa hàng', href: '#/quan-tri/thong-ke' }])}
-            <div class="container" style="padding-bottom:40px"><div class="section__head"><h2>Thống kê doanh thu & hoạt động cửa hàng</h2><a href="#/tai-khoan" class="btn btn--outline">Về tài khoản</a></div>
+            <div class="container" style="padding-bottom:40px">
+            ${renderAccountTabs('reports')}
+            <div class="section__head"><h2>Thống kê doanh thu & hoạt động cửa hàng</h2><a href="#/tai-khoan" class="btn btn--outline">Về tài khoản</a></div>
             <form id="report-filter" class="form report-filter"><label class="field"><span class="field__label">Từ ngày</span><input name="fromDate" type="date"></label>
             <label class="field"><span class="field__label">Đến ngày</span><input name="toDate" type="date"></label><button class="btn btn--primary" type="submit">Xem báo cáo</button></form>
             <div id="report-summary" aria-live="polite"></div><div id="report-activity"></div></div>`);
