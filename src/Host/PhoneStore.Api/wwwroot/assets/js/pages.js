@@ -992,29 +992,92 @@ const Pages = (() => {
             return;
         }
 
-        UI.loading('Đang tải đơn hàng...');
-        const result = await Api.order.list({ page: 1, pageSize: 20 });
-        if (!isCurrentPage()) return;
-        const items = result.items || [];
-
-        if (items.length === 0) {
-            UI.render(`
-                ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Đơn hàng', href: '#/don-hang' }])}
-                <div class="container">
-                    ${UI.emptyState('📦', 'Bạn chưa có đơn hàng nào', 'Các đơn hàng đã đặt sẽ hiển thị tại đây.',
-                        '<a class="btn btn--primary" href="#/san-pham">Tiếp tục mua sắm</a>')}
-                </div>`);
-            return;
-        }
+        const statusTabs = [
+            { value: '', label: 'Tất cả' },
+            { value: 'PENDING', label: 'Chờ xác nhận' },
+            { value: 'CONFIRMED', label: 'Đang xử lý' },
+            { value: 'SHIPPING', label: 'Đang vận chuyển' },
+            { value: 'DELIVERED', label: 'Đã nhận hàng' },
+            { value: 'DELIVERY_FAILED', label: 'Giao thất bại' },
+            { value: 'CANCELLED', label: 'Đã hủy' }
+        ];
 
         UI.render(`
-            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Đơn hàng', href: '#/don-hang' }])}
+            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Lịch sử mua hàng', href: '#/don-hang' }])}
             <div class="container" style="padding-bottom:40px">
-                <div class="section__head"><h2>Đơn hàng của tôi</h2><p>${result.totalCount} đơn hàng</p></div>
-                ${items.map(orderCard).join('')}
+                <div class="cps-status-tabs" id="order-status-tabs" role="tablist">
+                    ${statusTabs.map((t, idx) => `<button type="button" class="cps-status-tabs__item${idx === 0 ? ' is-active' : ''}" data-order-status="${t.value}">${t.label}</button>`).join('')}
+                </div>
+                <div class="cps-history-toolbar">
+                    <h2>Lịch sử mua hàng</h2>
+                    <div class="cps-date-range">
+                        <input type="date" id="order-from-date" aria-label="Từ ngày">
+                        <span>→</span>
+                        <input type="date" id="order-to-date" aria-label="Đến ngày">
+                    </div>
+                    <button type="button" class="btn btn--outline btn--sm" id="order-filter-apply">Lọc</button>
+                    <button type="button" class="btn btn--ghost btn--sm" id="order-filter-reset" hidden>Xóa lọc</button>
+                </div>
+                <div id="order-history-list"><div class="loading"><div class="spinner"></div><span>Đang tải đơn hàng...</span></div></div>
             </div>`);
 
-        bindOrderActions();
+        let currentStatus = '';
+        const fromInput = document.getElementById('order-from-date');
+        const toInput = document.getElementById('order-to-date');
+        const resetBtn = document.getElementById('order-filter-reset');
+        const listEl = document.getElementById('order-history-list');
+
+        async function loadHistory() {
+            const from = fromInput.value;
+            const to = toInput.value;
+            resetBtn.hidden = !from && !to && !currentStatus;
+            if (from && to && from > to) {
+                UI.toast('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.', 'error');
+                return;
+            }
+            listEl.innerHTML = '<div class="loading"><div class="spinner"></div><span>Đang tải đơn hàng...</span></div>';
+            const query = { page: 1, pageSize: 20 };
+            if (currentStatus) query.status = currentStatus;
+            if (from) query.fromDate = `${from}T00:00:00+07:00`;
+            if (to) query.toDate = `${to}T23:59:59.9999999+07:00`;
+
+            try {
+                const result = await Api.order.list(query);
+                if (!isCurrentPage()) return;
+                const items = result.items || [];
+                if (items.length === 0) {
+                    listEl.innerHTML = `
+                        <div class="cps-empty">
+                            <div class="cps-empty__art" aria-hidden="true">🛍️</div>
+                            <p class="cps-empty__text">Bạn chưa có đơn hàng nào<a href="#/">Trang chủ</a></p>
+                        </div>`;
+                    return;
+                }
+                listEl.innerHTML = items.map(orderCard).join('');
+                bindOrderActions();
+            } catch (error) {
+                listEl.innerHTML = `<p class="form__error">${escapeHtml(error.message)}</p>`;
+            }
+        }
+
+        document.querySelectorAll('[data-order-status]').forEach(btn => btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-order-status]').forEach(b => b.classList.remove('is-active'));
+            btn.classList.add('is-active');
+            currentStatus = btn.dataset.orderStatus;
+            loadHistory();
+        }));
+        document.getElementById('order-filter-apply').addEventListener('click', loadHistory);
+        fromInput.addEventListener('change', loadHistory);
+        toInput.addEventListener('change', loadHistory);
+        resetBtn.addEventListener('click', () => {
+            currentStatus = '';
+            fromInput.value = '';
+            toInput.value = '';
+            document.querySelectorAll('[data-order-status]').forEach((b, i) => b.classList.toggle('is-active', i === 0));
+            loadHistory();
+        });
+
+        await loadHistory();
     }
 
     function orderCard(order) {
@@ -1557,6 +1620,8 @@ const Pages = (() => {
             ${item('profile', 'Thông tin cá nhân')}
             ${item('addresses', 'Địa chỉ nhận hàng')}
             ${item('password', 'Đổi mật khẩu')}
+            <a href="#/don-hang">Lịch sử mua hàng</a>
+            <a href="#/tra-cuu-bao-hanh">Tra cứu bảo hành</a>
             ${isStaff ? item('staff', 'Quản trị') : ''}
             ${isAdmin ? `<a href="#/quan-tri/thong-ke"${activeTab === 'reports' ? ' class="is-active"' : ''}>Thống kê doanh thu</a>` : ''}
             <button type="button" class="tabs__logout" data-logout>Đăng xuất</button>
@@ -2870,6 +2935,105 @@ const Pages = (() => {
             </div>`);
     }
 
+    async function warrantyLookup() {
+        const isCurrentPage = beginPage();
+        const warrantyTabs = [
+            { value: 'ALL', label: 'Tất cả' },
+            { value: 'RECEIVED', label: 'Đã tiếp nhận' },
+            { value: 'DISPATCHED', label: 'Đang điều phối' },
+            { value: 'REPAIRING', label: 'Đang Sửa' },
+            { value: 'DONE', label: 'Đã sửa xong' },
+            { value: 'RETURNED', label: 'Đã trả máy' }
+        ];
+
+        UI.render(`
+            ${UI.breadcrumb([{ label: 'Trang chủ', href: '#/' }, { label: 'Tra cứu bảo hành', href: '#/tra-cuu-bao-hanh' }])}
+            <div class="container" style="padding-bottom:40px">
+                <div class="cps-status-tabs" id="warranty-status-tabs" role="tablist">
+                    ${warrantyTabs.map((t, idx) => `<button type="button" class="cps-status-tabs__item${idx === 0 ? ' is-active' : ''}" data-warranty-status="${t.value}">${t.label}</button>`).join('')}
+                </div>
+                <form class="warranty-search" id="warranty-search-form">
+                    <input name="keyword" placeholder="Nhập mã đơn hàng hoặc tên sản phẩm / SKU để kiểm tra hạn bảo hành...">
+                    <button type="submit" class="btn btn--primary">Tra cứu bảo hành</button>
+                </form>
+                <div id="warranty-result">
+                    <div class="loading"><div class="spinner"></div><span>Đang tải thông tin bảo hành...</span></div>
+                </div>
+            </div>`);
+
+        let activeTab = 'ALL';
+        let keyword = '';
+        let deliveredOrders = [];
+
+        if (Api.isAuthenticated()) {
+            const res = await Api.order.list({ status: 'DELIVERED', page: 1, pageSize: 50 }).catch(() => ({ items: [] }));
+            if (!isCurrentPage()) return;
+            deliveredOrders = res.items || [];
+        }
+
+        const resultEl = document.getElementById('warranty-result');
+        function renderWarrantyList() {
+            const q = keyword.trim().toLowerCase();
+            if (activeTab !== 'ALL') {
+                resultEl.innerHTML = `
+                    <div class="cps-empty">
+                        <div class="cps-empty__art" aria-hidden="true">🛠️</div>
+                        <p class="cps-empty__text">Bạn chưa có đơn bảo hành<a href="#/">Trang chủ</a></p>
+                    </div>`;
+                return;
+            }
+
+            const entries = [];
+            for (const order of deliveredOrders) {
+                const start = new Date(order.deliveredAt || order.createdAt);
+                const end = new Date(start);
+                end.setMonth(end.getMonth() + 12);
+                const isValid = end.getTime() >= Date.now();
+                for (const item of (order.items || [])) {
+                    const text = `${order.orderNumber} ${item.productName} ${item.sku}`.toLowerCase();
+                    if (q && !text.includes(q)) continue;
+                    entries.push({ order, item, start, end, isValid });
+                }
+            }
+
+            if (entries.length === 0) {
+                resultEl.innerHTML = `
+                    <div class="cps-empty">
+                        <div class="cps-empty__art" aria-hidden="true">🛡️</div>
+                        <p class="cps-empty__text">${Api.isAuthenticated() ? 'Bạn chưa có đơn bảo hành' : 'Đăng nhập để xem thiết bị bảo hành của bạn'}<a href="${Api.isAuthenticated() ? '#/' : '#/dang-nhap'}">${Api.isAuthenticated() ? 'Trang chủ' : 'Đăng nhập'}</a></p>
+                    </div>`;
+                return;
+            }
+
+            resultEl.innerHTML = entries.map(({ order, item, start, end, isValid }) => `
+                <div class="warranty-card">
+                    <div class="warranty-card__meta">
+                        <b>${escapeHtml(item.productName)} (${escapeHtml(item.sku)} · SL ${item.quantity})</b>
+                        <small>Đơn hàng #${escapeHtml(order.orderNumber)} · Kích hoạt: ${formatDate(start.toISOString())} · Hết hạn: ${formatDate(end.toISOString())}</small>
+                    </div>
+                    <div>
+                        <span class="chip ${isValid ? 'chip--success' : 'chip--danger'}">${isValid ? 'Còn bảo hành (12 tháng)' : 'Hết hạn bảo hành'}</span>
+                        <a class="btn btn--outline btn--sm" href="#/don-hang/${order.id}" style="margin-left:8px">Xem đơn</a>
+                    </div>
+                </div>`).join('');
+        }
+
+        document.querySelectorAll('[data-warranty-status]').forEach(btn => btn.addEventListener('click', () => {
+            document.querySelectorAll('[data-warranty-status]').forEach(b => b.classList.remove('is-active'));
+            btn.classList.add('is-active');
+            activeTab = btn.dataset.warrantyStatus;
+            renderWarrantyList();
+        }));
+
+        document.getElementById('warranty-search-form').addEventListener('submit', event => {
+            event.preventDefault();
+            keyword = event.target.elements.keyword.value || '';
+            renderWarrantyList();
+        });
+
+        renderWarrantyList();
+    }
+
     async function orderLookup() {
         UI.loading('Đang tra cứu...');
         await Mock.wait();
@@ -2939,6 +3103,7 @@ const Pages = (() => {
         comparePage,
         policyPage,
         orderLookup,
+        warrantyLookup,
         wishlistPage,
         flashSalePage,
         simpleInfoPage,

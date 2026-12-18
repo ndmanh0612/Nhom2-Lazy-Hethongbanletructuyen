@@ -98,6 +98,7 @@ const App = (() => {
         { pattern: '/so-sanh', handler: Pages.comparePage },
         { pattern: '/chinh-sach/:id', handler: Pages.policyPage },
         { pattern: '/tra-cuu-don-hang', handler: Pages.orderLookup },
+        { pattern: '/tra-cuu-bao-hanh', handler: Pages.warrantyLookup },
         { pattern: '/yeu-thich', handler: Pages.wishlistPage }
     ];
 
