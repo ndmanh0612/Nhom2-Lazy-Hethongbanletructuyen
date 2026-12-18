@@ -55,12 +55,21 @@ public class OrderConfirmationEmailTests
     {
         public bool IsConfigured { get; } = isConfigured;
         public List<(string Email, string FullName, OrderEntity Order)> Sent { get; } = [];
+        public List<(string Email, string FullName, OrderEntity Order, string? Note)> StatusSent { get; } = [];
 
         public Task SendAsync(string email, string fullName, OrderEntity order, CancellationToken cancellationToken = default)
         {
             if (shouldThrow)
                 throw new InvalidOperationException("SMTP unavailable");
             Sent.Add((email, fullName, order));
+            return Task.CompletedTask;
+        }
+
+        public Task SendStatusChangedAsync(string email, string fullName, OrderEntity order, string? note = null, CancellationToken cancellationToken = default)
+        {
+            if (shouldThrow)
+                throw new InvalidOperationException("SMTP unavailable");
+            StatusSent.Add((email, fullName, order, note));
             return Task.CompletedTask;
         }
     }
@@ -144,5 +153,47 @@ public class OrderConfirmationEmailTests
         html.Should().Contain("iPhone 16 Pro");
         html.Should().NotContain("<script>");
         html.Should().Contain("&lt;script&gt;");
+    }
+
+    [Fact]
+    public async Task Confirm_and_ship_send_status_change_emails()
+    {
+        await using var orders = new OrderDbContext(new DbContextOptionsBuilder<OrderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var order = OrderEntity.Create(
+            "ORD-20261218-0002",
+            44,
+            "Nguyễn Văn C",
+            "0912345678",
+            "Hà Nội",
+            null,
+            [new(1, "iPhone 16 Pro", "SKU-1", 25_000_000, 1)],
+            null);
+        orders.Orders.Add(order);
+        await orders.SaveChangesAsync();
+
+        var sender = new RecordingEmailSender();
+        var service = new OrderService(
+            new OrderRepository(orders),
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            Options.Create(new BankTransferOptions()),
+            new FakeCustomerContact(new CustomerContactDto(44, "khachc@example.com", "Nguyễn Văn C")),
+            sender);
+
+        await service.ConfirmOrderAsync(order.Id, 1, new ConfirmOrderRequest("Đã xác nhận"));
+        await service.ShipOrderAsync(order.Id, 1, new ShipOrderRequest("GHN", "GHN123456", "Đang giao"));
+
+        sender.StatusSent.Should().HaveCount(2);
+        sender.StatusSent[0].Email.Should().Be("khachc@example.com");
+        sender.StatusSent[0].Note.Should().Be("Đã xác nhận");
+        sender.StatusSent[1].Order.TrackingNumber.Should().Be("GHN123456");
+
+        var html = SmtpOrderConfirmationEmailSender.BuildStatusHtmlBody("Nguyễn Văn C", order, "Đang giao");
+        System.Net.WebUtility.HtmlDecode(html).Should().Contain("Đang giao hàng");
+        html.Should().Contain("GHN123456");
     }
 }

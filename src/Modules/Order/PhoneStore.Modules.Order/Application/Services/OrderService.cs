@@ -118,7 +118,8 @@ public class OrderService : IOrderService
                 var order = await _transaction.ExecuteAsync(
                     () => PlaceOrderAsync(customerId, request, cancellationToken),
                     cancellationToken);
-                await TrySendOrderConfirmationEmailAsync(customerId, order, cancellationToken);
+                await TrySendOrderEmailAsync(order, (email, fullName) =>
+                    _orderConfirmationEmailSender!.SendAsync(email, fullName, order, cancellationToken), cancellationToken);
                 return Result.Success(ToDto(order));
             }
             catch (DbUpdateException exception) when (OrderNumberConflict.IsOrderNumberUniqueViolation(exception))
@@ -140,9 +141,9 @@ public class OrderService : IOrderService
     /// giữ tồn kho, giữ suất flash sale và đánh dấu giỏ đã chuyển thành đơn. Lỗi ở bất kỳ
     /// bước nào (kể cả trùng mã đơn) đều rollback cả transaction.
     /// </summary>
-    private async Task TrySendOrderConfirmationEmailAsync(
-        long customerId,
+    private async Task TrySendOrderEmailAsync(
         OrderEntity order,
+        Func<string, string, Task> sendAction,
         CancellationToken cancellationToken)
     {
         if (_orderConfirmationEmailSender?.IsConfigured != true || _customerContactContract is null)
@@ -150,21 +151,21 @@ public class OrderService : IOrderService
 
         try
         {
-            var customer = await _customerContactContract.GetCustomerContactAsync(customerId, cancellationToken);
+            var customer = await _customerContactContract.GetCustomerContactAsync(order.CustomerId, cancellationToken);
             if (customer is null || string.IsNullOrWhiteSpace(customer.Email))
                 return;
 
-            await _orderConfirmationEmailSender.SendAsync(
-                customer.Email,
-                customer.FullName,
-                order,
-                cancellationToken);
+            await sendAction(customer.Email, customer.FullName);
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Không thể gửi email xác nhận đơn hàng {OrderNumber} cho khách {CustomerId}.", order.OrderNumber, customerId);
+            _logger?.LogWarning(ex, "Không thể gửi email thông báo đơn hàng {OrderNumber} cho khách {CustomerId}.", order.OrderNumber, order.CustomerId);
         }
     }
+
+    private Task TrySendStatusChangedEmailAsync(OrderEntity order, string? note, CancellationToken cancellationToken)
+        => TrySendOrderEmailAsync(order, (email, fullName) =>
+            _orderConfirmationEmailSender!.SendStatusChangedAsync(email, fullName, order, note, cancellationToken), cancellationToken);
 
     private async Task<OrderEntity> PlaceOrderAsync(
         long customerId,
@@ -326,6 +327,7 @@ public class OrderService : IOrderService
 
         order.Cancel(request.Reason, order.CustomerId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await TrySendStatusChangedEmailAsync(order, request.Reason, cancellationToken);
 
         // OrderDbContext ghi OrderCancelled vào Outbox trong cùng SaveChanges; OutboxWorker
         // phát lại cho Inventory (hoàn kho) và Catalog (hoàn suất flash sale).
@@ -351,6 +353,7 @@ public class OrderService : IOrderService
 
         order.Confirm(request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await TrySendStatusChangedEmailAsync(order, request.Note, cancellationToken);
 
         return Result.Success(ToDetailDto(order));
     }
@@ -369,6 +372,7 @@ public class OrderService : IOrderService
 
         order.Ship(request.Carrier, request.TrackingNumber, request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await TrySendStatusChangedEmailAsync(order, request.Note, cancellationToken);
 
         return Result.Success(ToDetailDto(order));
     }
@@ -391,6 +395,7 @@ public class OrderService : IOrderService
 
         order.Deliver(request.CollectedAmount, request.Note, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await TrySendStatusChangedEmailAsync(order, request.Note, cancellationToken);
 
         return Result.Success(ToDetailDto(order));
     }
@@ -409,6 +414,7 @@ public class OrderService : IOrderService
 
         order.MarkDeliveryFailed(request.Reason, request.CancelOrder, actorId);
         await _orderRepository.SaveChangesAsync(cancellationToken);
+        await TrySendStatusChangedEmailAsync(order, request.Reason, cancellationToken);
 
         // Huỷ do giao thất bại cũng được ghi vào Outbox để hoàn kho / hoàn suất flash sale.
 

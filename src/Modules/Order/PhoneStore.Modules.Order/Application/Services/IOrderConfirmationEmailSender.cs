@@ -7,4 +7,11 @@ public interface IOrderConfirmationEmailSender
     bool IsConfigured { get; }
 
     Task SendAsync(string email, string fullName, OrderEntity order, CancellationToken cancellationToken = default);
+
+    Task SendStatusChangedAsync(
+        string email,
+        string fullName,
+        OrderEntity order,
+        string? note = null,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
